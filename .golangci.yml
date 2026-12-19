@@ -1,0 +1,8 @@
+version: "2"
+
+linters:
+  exclusions:
+    # Allows ignoring errors from writes to stdout and stderr, Close, and
+    # os.Remove(All), which the code and tests do on purpose.
+    presets:
+      - std-error-handling

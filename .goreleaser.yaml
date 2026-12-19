@@ -1,0 +1,31 @@
+# Builds the release archives and checksums. The release workflow runs this
+# with --skip=publish and publishes the GitHub Release itself, so GoReleaser
+# never needs write access. See .github/workflows/release.yml.
+version: 2
+
+project_name: agent-picker
+
+builds:
+  - main: ./cmd/agent-picker
+    binary: agent-picker
+    env:
+      - CGO_ENABLED=0
+    goos: [darwin, linux]
+    goarch: [amd64, arm64]
+    # -trimpath and mod_timestamp make the binaries reproducible. No -X
+    # ldflags: the version command reads the tag from the build info that Go
+    # stamps from the checked-out tag.
+    flags: [-trimpath]
+    ldflags: [-s -w]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+
+checksum:
+  name_template: checksums.txt
+
+# The release job generates notes with gh release create --generate-notes.
+changelog:
+  disable: true
