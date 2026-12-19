@@ -2,6 +2,7 @@ package agentpicker
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -115,10 +116,5 @@ func interactiveInvocation(provider string, argv []string) bool {
 	case "cursor":
 		excluded = []string{"ls", "list", "login", "logout", "status", "update", "upgrade", "mcp", "models", "install-shell-integration", "uninstall", "help"}
 	}
-	for _, command := range excluded {
-		if mode == command {
-			return false
-		}
-	}
-	return true
+	return !slices.Contains(excluded, mode)
 }

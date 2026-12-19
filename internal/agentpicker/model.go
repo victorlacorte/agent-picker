@@ -1,8 +1,9 @@
 package agentpicker
 
 import (
+	"cmp"
 	"fmt"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -31,19 +32,19 @@ func ageMinutes(now time.Time, activity time.Time) int {
 }
 
 func SortAgents(agents []Agent, now time.Time) {
-	sort.SliceStable(agents, func(i, j int) bool {
-		a, b := agents[i], agents[j]
-		aUnknown, bUnknown := a.Activity.IsZero(), b.Activity.IsZero()
-		if aUnknown != bUnknown {
-			return !aUnknown
+	slices.SortStableFunc(agents, func(a, b Agent) int {
+		// Agents with a known activity time come before those without one.
+		if aUnknown, bUnknown := a.Activity.IsZero(), b.Activity.IsZero(); aUnknown != bUnknown {
+			if aUnknown {
+				return 1
+			}
+			return -1
 		}
-		if !aUnknown && ageMinutes(now, a.Activity) != ageMinutes(now, b.Activity) {
-			return ageMinutes(now, a.Activity) < ageMinutes(now, b.Activity)
-		}
-		if a.Pane != b.Pane {
-			return a.Pane < b.Pane
-		}
-		return a.Location < b.Location
+		return cmp.Or(
+			cmp.Compare(ageMinutes(now, a.Activity), ageMinutes(now, b.Activity)),
+			strings.Compare(a.Pane, b.Pane),
+			strings.Compare(a.Location, b.Location),
+		)
 	})
 }
 

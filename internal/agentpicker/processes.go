@@ -3,6 +3,7 @@ package agentpicker
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"strconv"
 	"strings"
@@ -28,8 +29,9 @@ func (p process) identity() string {
 	if p.started.IsZero() {
 		return ""
 	}
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%d\x00%d\x00%d\x00%s\x00%s\x00%d",
-		p.pid, p.ppid, p.pgid, p.tty, p.command, p.started.Unix()))))
+	sum := sha256.Sum256(fmt.Appendf(nil, "%d\x00%d\x00%d\x00%s\x00%s\x00%d",
+		p.pid, p.ppid, p.pgid, p.tty, p.command, p.started.Unix()))
+	return hex.EncodeToString(sum[:])
 }
 
 func (a *App) processInventory(ctx context.Context) map[int]process {
@@ -46,7 +48,7 @@ func (a *App) readProcesses(ctx context.Context, args ...string) map[int]process
 
 func parseProcesses(out string) map[int]process {
 	processes := make(map[int]process)
-	for _, line := range strings.Split(out, "\n") {
+	for line := range strings.SplitSeq(out, "\n") {
 		fields := strings.Fields(line)
 		if len(fields) < 12 {
 			continue
@@ -61,7 +63,7 @@ func parseProcesses(out string) map[int]process {
 		}
 		// Keep embedded spaces in executable paths after the metadata columns.
 		command := line
-		for i := 0; i < 11; i++ {
+		for range 11 {
 			command = strings.TrimLeftFunc(command, unicode.IsSpace)
 			command = command[strings.IndexFunc(command, unicode.IsSpace):]
 		}

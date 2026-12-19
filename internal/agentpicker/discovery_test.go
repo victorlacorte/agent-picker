@@ -1,7 +1,6 @@
 package agentpicker
 
 import (
-	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -141,7 +140,7 @@ func TestClaudeRejectsStaleAndUnrelatedRecords(t *testing.T) {
 			}
 			app := newTestApp(&fakeRunner{argv: map[int][]string{100: tc.argv}}, &fakeClock{}, home)
 			inv := &discoveryInventory{processes: map[int]process{100: p}, panes: map[string]pane{"ttys001": {ID: "%1"}}}
-			if got := app.collectClaudeAgents(context.Background(), inv); len(got) != tc.want {
+			if got := app.collectClaudeAgents(t.Context(), inv); len(got) != tc.want {
 				t.Fatalf("agents=%#v", got)
 			}
 		})
@@ -168,7 +167,7 @@ func TestCursorLauncherDiscovery(t *testing.T) {
 			}
 			app := newTestApp(r, &fakeClock{}, home)
 			inv := &discoveryInventory{processes: map[int]process{100: foregroundProcess(100, 1, launcher)}, panes: map[string]pane{"ttys001": {ID: "%1"}}}
-			if got := app.collectCursorAgents(context.Background(), inv); len(got) != tc.want {
+			if got := app.collectCursorAgents(t.Context(), inv); len(got) != tc.want {
 				t.Fatalf("agents=%#v", got)
 			}
 		})
@@ -177,7 +176,7 @@ func TestCursorLauncherDiscovery(t *testing.T) {
 		r := &fakeRunner{paths: map[string]string{"agent": "/unrelated/bin/agent"}}
 		app := newTestApp(r, &fakeClock{}, t.TempDir())
 		inv := &discoveryInventory{processes: map[int]process{100: foregroundProcess(100, 1, "/unrelated/bin/agent")}, panes: map[string]pane{"ttys001": {ID: "%1"}}}
-		if got := app.collectCursorAgents(context.Background(), inv); len(got) != 0 {
+		if got := app.collectCursorAgents(t.Context(), inv); len(got) != 0 {
 			t.Fatalf("agents=%#v", got)
 		}
 	})
@@ -206,7 +205,7 @@ func TestCursorDiscoversBothInstallations(t *testing.T) {
 				panes:     map[string]pane{"ttys001": {ID: "%1"}, "ttys002": {ID: "%2"}},
 			}
 			app := newTestApp(r, &fakeClock{}, home)
-			got := app.collectCursorAgents(context.Background(), inv)
+			got := app.collectCursorAgents(t.Context(), inv)
 			want := []int{100, 200}
 			if configured == "agent" {
 				want = []int{200}
@@ -246,7 +245,7 @@ func TestCollectorsOmitHeadlessAndUnreadableProcesses(t *testing.T) {
 				if provider == "cursor" {
 					collect = app.collectCursorAgents
 				}
-				if got := collect(context.Background(), inv); len(got) != 0 {
+				if got := collect(t.Context(), inv); len(got) != 0 {
 					t.Fatalf("agents=%#v", got)
 				}
 			})
@@ -303,7 +302,7 @@ func TestCursorActivityAcceptsOnlyDatabaseWrites(t *testing.T) {
 			}
 			app := newTestApp(r, &fakeClock{}, home)
 			inv := &discoveryInventory{processes: map[int]process{100: foregroundProcess(100, 1, launcher)}, panes: map[string]pane{"ttys001": {ID: "%1"}}}
-			got := app.collectCursorAgents(context.Background(), inv)
+			got := app.collectCursorAgents(t.Context(), inv)
 			if len(got) != 1 {
 				t.Fatalf("agents=%#v", got)
 			}
@@ -332,7 +331,7 @@ func TestListIdentitiesPreservesDefaultColumns(t *testing.T) {
 	for i, args := range [][]string{{"list", "-provider", "codex"}, {"list", "-provider", "codex", "-identities"}} {
 		output := &strings.Builder{}
 		app.Stdout = output
-		if code := app.Main(context.Background(), args); code != 0 {
+		if code := app.Main(t.Context(), args); code != 0 {
 			t.Fatalf("exit=%d", code)
 		}
 		fields := strings.Split(strings.TrimSuffix(output.String(), "\n"), "\t")
@@ -418,7 +417,7 @@ func TestTerminateRevalidatesBeforeSignalling(t *testing.T) {
 			if tc.identity != "" {
 				identity = tc.identity
 			}
-			err := app.terminate(context.Background(), "codex", "%1", 100, identity)
+			err := app.terminate(t.Context(), "codex", "%1", 100, identity)
 			wantSignals := 0
 			if tc.name == "unchanged signals once" || tc.signalFails {
 				wantSignals = 1
@@ -442,7 +441,7 @@ func TestTerminateCLIRejectsUnsafeTargets(t *testing.T) {
 		r := &fakeRunner{}
 		app := newTestApp(r, &fakeClock{}, t.TempDir())
 		app.Stderr = &strings.Builder{}
-		if code := app.Main(context.Background(), append([]string{"terminate"}, args...)); code != 2 {
+		if code := app.Main(t.Context(), append([]string{"terminate"}, args...)); code != 2 {
 			t.Fatalf("code=%d args=%#v", code, args)
 		}
 		if len(r.Commands()) != 0 {

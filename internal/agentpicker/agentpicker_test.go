@@ -117,7 +117,7 @@ func processFixture(out string) string {
 	for _, line := range lines {
 		f := strings.Fields(line)
 		root := f
-		for depth := 0; depth < len(lines); depth++ {
+		for range lines {
 			parent, ok := byPID[root[1]]
 			if !ok || parent[2] != f[2] {
 				break
@@ -256,7 +256,7 @@ func TestProvidersAndAggregation(t *testing.T) {
 		}
 	}
 	app := newTestApp(runner, &fakeClock{now: now}, home)
-	agents := app.Agents(context.Background(), "all")
+	agents := app.Agents(t.Context(), "all")
 	commands := runner.Commands()
 	if got := countCommand(commands, "ps", "-Ao pid=,ppid=,pgid=,tpgid=,tty=,stat=,lstart=,comm="); got != 1 {
 		t.Fatalf("process inventory ran %d times, want 1:\n%s", got, commandLines(commands))
@@ -284,7 +284,7 @@ func TestProvidersAndAggregation(t *testing.T) {
 	assertAgent(t, agents, Agent{Provider: "codex", Pane: "%3", PID: 200, Location: "codex-three:1.1", Path: "~/Project With Spaces", Activity: newTime})
 	assertAgent(t, agents, Agent{Provider: "codex", Pane: "%4", PID: 202, Location: "work:2.1", Path: "/tmp/loose path"})
 	assertAgent(t, agents, Agent{Provider: "cursor", Pane: "%5", PID: 300, Location: "cursor-five:1.1", Path: "/tmp/cursor path", Activity: freshChat})
-	rows := app.Rows(context.Background(), "all")
+	rows := app.Rows(t.Context(), "all")
 	if !strings.Contains(rows, "\tclaude\t   1m\t") || !strings.Contains(rows, "\tcodex \t   2m\t") ||
 		!strings.Contains(rows, "\tcursor\t   4m\t") {
 		t.Fatalf("unexpected formatted rows:\n%s", rows)
@@ -319,7 +319,7 @@ func TestDiscoveryTasksOverlap(t *testing.T) {
 	app := newTestApp(runner, &fakeClock{now: time.Now()}, t.TempDir())
 	done := make(chan struct{})
 	go func() {
-		_ = app.Agents(context.Background(), "all")
+		_ = app.Agents(t.Context(), "all")
 		close(done)
 	}()
 
@@ -376,7 +376,7 @@ func TestCodexBatchesLsofAndKeepsPartialOutput(t *testing.T) {
 		return "", nil
 	}
 	app := newTestApp(runner, &fakeClock{now: now}, home)
-	agents := app.Agents(context.Background(), "codex")
+	agents := app.Agents(t.Context(), "codex")
 	assertAgent(t, agents, Agent{Provider: "codex", Pane: "%1", PID: 10, Activity: oneTime, Location: "one:1.1", Path: "/tmp/one"})
 	assertAgent(t, agents, Agent{Provider: "codex", Pane: "%2", PID: 20, Activity: twoTime, Location: "two:1.1", Path: "/tmp/two"})
 	if got := countCommand(runner.Commands(), "lsof", "-a -p 10,20 -Fn"); got != 1 {
@@ -428,7 +428,7 @@ func TestCursorIdentifiesSessionLeaders(t *testing.T) {
 		return "", nil
 	}
 	app := newTestApp(runner, &fakeClock{now: now}, home)
-	agents := app.Agents(context.Background(), "cursor")
+	agents := app.Agents(t.Context(), "cursor")
 	if len(agents) != 3 {
 		t.Fatalf("got %d agents, want the three paned sessions: %#v", len(agents), agents)
 	}
@@ -483,7 +483,7 @@ func TestCursorHonorsProcessNameOption(t *testing.T) {
 		return "", nil
 	}
 	app := newTestApp(runner, &fakeClock{now: time.Now()}, home)
-	agents := app.Agents(context.Background(), "cursor")
+	agents := app.Agents(t.Context(), "cursor")
 	if len(agents) != 1 {
 		t.Fatalf("got %d agents, want the renamed launcher: %#v", len(agents), agents)
 	}
@@ -518,7 +518,7 @@ func TestCursorIgnoresUnrelatedProcessesNamedAgent(t *testing.T) {
 		return "", nil
 	}
 	app := newTestApp(runner, &fakeClock{now: time.Now()}, home)
-	if agents := app.Agents(context.Background(), "cursor"); len(agents) != 0 {
+	if agents := app.Agents(t.Context(), "cursor"); len(agents) != 0 {
 		t.Fatalf("processes outside a Cursor installation were reported: %#v", agents)
 	}
 }
@@ -555,12 +555,12 @@ func TestProviderDegradation(t *testing.T) {
 		return "", nil
 	}
 	app := newTestApp(runner, &fakeClock{now: time.Now()}, t.TempDir())
-	agents := app.Agents(context.Background(), "all")
+	agents := app.Agents(t.Context(), "all")
 	if len(agents) != 1 || agents[0].Provider != "codex" || !agents[0].Activity.IsZero() {
 		t.Fatalf("malformed Claude or missing lsof affected Codex: %#v", agents)
 	}
 	runner.available["codex"] = false
-	if got := app.Agents(context.Background(), "codex"); len(got) != 0 {
+	if got := app.Agents(t.Context(), "codex"); len(got) != 0 {
 		t.Fatalf("missing provider command should disable provider: %#v", got)
 	}
 }
@@ -569,7 +569,7 @@ func TestClaudeDiscoveryDoesNotUseClaudeExecutable(t *testing.T) {
 	runner := &fakeRunner{}
 	app := newTestApp(runner, &fakeClock{now: time.Now()}, t.TempDir())
 
-	if agents := app.Agents(context.Background(), "claude"); len(agents) != 0 {
+	if agents := app.Agents(t.Context(), "claude"); len(agents) != 0 {
 		t.Fatalf("unexpected Claude agents: %#v", agents)
 	}
 	for _, lookup := range runner.Lookups() {
@@ -666,7 +666,7 @@ func TestCLICommandsAndProviders(t *testing.T) {
 					if command == "popup" {
 						args = append(args, "client-one")
 					}
-					if code := app.Main(context.Background(), args); code != 0 {
+					if code := app.Main(t.Context(), args); code != 0 {
 						t.Fatalf("exit code %d; stderr:\n%s", code, stderr)
 					}
 					commands := runner.Commands()
@@ -705,7 +705,7 @@ func TestCLIPopupOptionalClient(t *testing.T) {
 	}
 	app := newTestApp(runner, &fakeClock{}, t.TempDir())
 	app.Stdout, app.Stderr = &strings.Builder{}, &strings.Builder{}
-	if code := app.Main(context.Background(), []string{"popup"}); code != 0 {
+	if code := app.Main(t.Context(), []string{"popup"}); code != 0 {
 		t.Fatalf("exit code %d", code)
 	}
 	if calls := commandLines(runner.Commands()); strings.Contains(calls, "display-popup -c") {
@@ -721,7 +721,7 @@ func TestCLIHelp(t *testing.T) {
 				app := newTestApp(runner, &fakeClock{}, t.TempDir())
 				stderr := &strings.Builder{}
 				app.Stdout, app.Stderr = &strings.Builder{}, stderr
-				if code := app.Main(context.Background(), []string{command, help}); code != 0 {
+				if code := app.Main(t.Context(), []string{command, help}); code != 0 {
 					t.Fatalf("exit code %d; stderr:\n%s", code, stderr)
 				}
 				if !strings.Contains(stderr.String(), "Usage: agent-picker "+command) {
@@ -763,7 +763,7 @@ func TestCLIMalformedInput(t *testing.T) {
 			app := newTestApp(runner, &fakeClock{}, t.TempDir())
 			stderr := &strings.Builder{}
 			app.Stdout, app.Stderr = &strings.Builder{}, stderr
-			if code := app.Main(context.Background(), tt.args); code != 2 {
+			if code := app.Main(t.Context(), tt.args); code != 2 {
 				t.Fatalf("exit code %d, want 2; stderr:\n%s", code, stderr)
 			}
 			if !strings.Contains(stderr.String(), tt.want) || !strings.Contains(stderr.String(), "Usage") {
@@ -816,7 +816,7 @@ func TestSelectionNavigationAndCancellation(t *testing.T) {
 			}
 			app := newTestApp(runner, &fakeClock{now: time.Now()}, t.TempDir())
 			app.Stdout, app.Stderr = &strings.Builder{}, &strings.Builder{}
-			app.Select(context.Background(), "codex")
+			app.Select(t.Context(), "codex")
 			calls := commandLines(runner.Commands())
 			for _, want := range tt.want {
 				if !strings.Contains(calls, "tmux "+want) {
@@ -857,7 +857,7 @@ func TestSelectionStartsFZFBeforeDiscoveryCompletes(t *testing.T) {
 	app.Stderr = &strings.Builder{}
 	done := make(chan struct{})
 	go func() {
-		app.Select(context.Background(), "claude")
+		app.Select(t.Context(), "claude")
 		close(done)
 	}()
 
@@ -903,7 +903,7 @@ func TestSelectionEscapeCancelsBlockedDiscovery(t *testing.T) {
 	app.Stderr = &strings.Builder{}
 	done := make(chan struct{})
 	go func() {
-		app.Select(context.Background(), "claude")
+		app.Select(t.Context(), "claude")
 		close(done)
 	}()
 	select {
@@ -967,7 +967,7 @@ func TestSelectionReceivesAlignedTSVRows(t *testing.T) {
 	}
 	app := newTestApp(runner, &fakeClock{now: time.Now()}, t.TempDir())
 	app.Stdout, app.Stderr = &strings.Builder{}, &strings.Builder{}
-	app.Select(context.Background(), "codex")
+	app.Select(t.Context(), "codex")
 	if collections != 1 {
 		t.Fatalf("select collected agents %d times, want 1", collections)
 	}
@@ -1002,7 +1002,7 @@ func TestSelectionFZFOptions(t *testing.T) {
 	}
 	app := newTestApp(runner, &fakeClock{now: time.Now()}, t.TempDir())
 	app.Stdout, app.Stderr = &strings.Builder{}, &strings.Builder{}
-	app.Select(context.Background(), "all")
+	app.Select(t.Context(), "all")
 }
 
 func containsArgument(arguments []string, name, following string) bool {
@@ -1031,7 +1031,7 @@ func TestPopupOptionsAndPrefixedSessionName(t *testing.T) {
 	}
 	app := newTestApp(runner, &fakeClock{now: time.Now()}, t.TempDir())
 	app.Stderr = &strings.Builder{}
-	app.Popup(context.Background(), "all", "client-one")
+	app.Popup(t.Context(), "all", "client-one")
 	calls := commandLines(runner.Commands())
 	for _, want := range []string{
 		"tmux display-popup -c client-one -w 81% -h 72% -E AGENT_PICKER_CLIENT='client-one' '/bin/agent picker' select -provider 'all'",
@@ -1055,7 +1055,7 @@ func TestPopupNoHost(t *testing.T) {
 	}
 	app := newTestApp(runner, &fakeClock{}, t.TempDir())
 	app.Stderr = &strings.Builder{}
-	app.Popup(context.Background(), "all", "")
+	app.Popup(t.Context(), "all", "")
 	calls := commandLines(runner.Commands())
 	if strings.Contains(calls, "display-popup -c") || !strings.Contains(calls, "tmux display-popup -w 90% -h 90%") {
 		t.Fatalf("no-host popup arguments are wrong:\n%s", calls)
@@ -1066,7 +1066,7 @@ func TestPopupStartsWithoutDiscoveryOrGlobalState(t *testing.T) {
 	runner := &fakeRunner{available: map[string]bool{"tmux": true}}
 	app := newTestApp(runner, &fakeClock{}, t.TempDir())
 	app.Stderr = &strings.Builder{}
-	app.Popup(context.Background(), "claude", "client-one")
+	app.Popup(t.Context(), "claude", "client-one")
 	calls := commandLines(runner.Commands())
 	if !strings.Contains(calls, "tmux display-popup -c client-one") {
 		t.Fatalf("popup was not displayed:\n%s", calls)
@@ -1103,7 +1103,7 @@ func TestEmptySelectClosesFZFAndMessagesOriginatingClient(t *testing.T) {
 			}
 			app := newTestApp(runner, &fakeClock{}, t.TempDir())
 			app.Stderr = &strings.Builder{}
-			app.Select(context.Background(), tt.provider)
+			app.Select(t.Context(), tt.provider)
 			calls := commandLines(runner.Commands())
 			if !strings.Contains(calls, "tmux display-message -c origin-client "+tt.message) {
 				t.Fatalf("missing empty-state message:\n%s", calls)
@@ -1123,7 +1123,7 @@ func TestEmptyListIsSilentAndSuccessful(t *testing.T) {
 	app := newTestApp(runner, &fakeClock{}, t.TempDir())
 	stdout, stderr := &strings.Builder{}, &strings.Builder{}
 	app.Stdout, app.Stderr = stdout, stderr
-	if code := app.Main(context.Background(), []string{"list", "-provider", "all"}); code != 0 {
+	if code := app.Main(t.Context(), []string{"list", "-provider", "all"}); code != 0 {
 		t.Fatalf("exit code %d; stderr:\n%s", code, stderr)
 	}
 	if stdout.Len() != 0 {

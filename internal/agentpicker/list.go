@@ -88,12 +88,8 @@ func (a *App) collectAgents(ctx context.Context, provider string) []Agent {
 	inventory := a.startInventory(ctx)
 	results := make([][]Agent, len(adapters))
 	var wg sync.WaitGroup
-	wg.Add(len(adapters))
 	for i, adapter := range adapters {
-		go func(i int, adapter providerAdapter) {
-			defer wg.Done()
-			results[i] = adapter.collect(a, ctx, inventory)
-		}(i, adapter)
+		wg.Go(func() { results[i] = adapter.collect(a, ctx, inventory) })
 	}
 	wg.Wait()
 	inventory.wg.Wait()

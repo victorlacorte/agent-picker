@@ -3,8 +3,9 @@ package agentpicker
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,15 +24,8 @@ type discoveryInventory struct {
 
 func (a *App) startInventory(ctx context.Context) *discoveryInventory {
 	inventory := &discoveryInventory{}
-	inventory.wg.Add(2)
-	go func() {
-		defer inventory.wg.Done()
-		inventory.processes = a.processInventory(ctx)
-	}()
-	go func() {
-		defer inventory.wg.Done()
-		inventory.panes = a.panes(ctx)
-	}()
+	inventory.wg.Go(func() { inventory.processes = a.processInventory(ctx) })
+	inventory.wg.Go(func() { inventory.panes = a.panes(ctx) })
 	return inventory
 }
 
@@ -113,11 +107,7 @@ func (a *App) collectCodexAgents(ctx context.Context, inventory *discoveryInvent
 	leaders, owners := passiveSessions(inventory, func(process process) bool {
 		return filepath.Base(process.command) == base
 	})
-	ttys := make([]string, 0, len(leaders))
-	for tty := range leaders {
-		ttys = append(ttys, tty)
-	}
-	sort.Strings(ttys)
+	ttys := slices.Sorted(maps.Keys(leaders))
 	activity := a.openFileMTimes(ctx, owners, func(path string) bool {
 		base := getenv("CODEX_HOME")
 		if base == "" {
@@ -152,12 +142,7 @@ func (a *App) openFileMTimes(ctx context.Context, owners map[int]int, accept fun
 	if _, err := a.Runner.LookPath("lsof"); err != nil {
 		return activity
 	}
-	pids := make([]int, 0, len(owners))
-	for pid := range owners {
-		pids = append(pids, pid)
-	}
-	sortedPIDs := append([]int(nil), pids...)
-	sort.Ints(sortedPIDs)
+	sortedPIDs := slices.Sorted(maps.Keys(owners))
 	values := make([]string, len(sortedPIDs))
 	for i, pid := range sortedPIDs {
 		values[i] = strconv.Itoa(pid)
@@ -165,9 +150,9 @@ func (a *App) openFileMTimes(ctx context.Context, owners map[int]int, accept fun
 	out, _ := a.run(ctx, "lsof", "-a", "-p", strings.Join(values, ","), "-Fn")
 
 	currentPID := 0
-	for _, line := range strings.Split(out, "\n") {
-		if strings.HasPrefix(line, "p") {
-			currentPID, _ = strconv.Atoi(strings.TrimPrefix(line, "p"))
+	for line := range strings.SplitSeq(out, "\n") {
+		if after, ok := strings.CutPrefix(line, "p"); ok {
+			currentPID, _ = strconv.Atoi(after)
 			continue
 		}
 		if currentPID == 0 || !strings.HasPrefix(line, "n") {
@@ -235,11 +220,7 @@ func (a *App) collectCursorAgents(ctx context.Context, inventory *discoveryInven
 		}
 		return false
 	})
-	ttys := make([]string, 0, len(leaders))
-	for tty := range leaders {
-		ttys = append(ttys, tty)
-	}
-	sort.Strings(ttys)
+	ttys := slices.Sorted(maps.Keys(leaders))
 	chatDir := filepath.Clean(cursorChatsDir(a.Home)) + string(filepath.Separator)
 	activity := a.openFileMTimes(ctx, owners, func(path string) bool {
 		return strings.HasPrefix(path, chatDir) &&
@@ -313,7 +294,7 @@ func (a *App) panes(ctx context.Context) map[string]pane {
 		return nil
 	}
 	panes := make(map[string]pane)
-	for _, line := range strings.Split(out, "\n") {
+	for line := range strings.SplitSeq(out, "\n") {
 		fields := strings.SplitN(line, "\t", 5)
 		if len(fields) < 5 {
 			continue

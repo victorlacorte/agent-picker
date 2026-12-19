@@ -22,7 +22,7 @@ func decodeProcessArgs(data []byte) ([]string, error) {
 	}
 	data = bytes.TrimLeft(data[end+1:], "\x00")
 	args := make([]string, 0, argc)
-	for i := 0; i < argc; i++ {
+	for range argc {
 		end = bytes.IndexByte(data, 0)
 		if end < 0 {
 			return nil, invalid
