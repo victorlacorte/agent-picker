@@ -766,7 +766,7 @@ func TestCLIPopupOptionalClient(t *testing.T) {
 }
 
 func TestCLIHelp(t *testing.T) {
-	for _, command := range []string{"popup", "select", "list", "rows"} {
+	for _, command := range []string{"popup", "select", "list", "rows", "version"} {
 		for _, help := range []string{"-h", "--help"} {
 			t.Run(command+"/"+help, func(t *testing.T) {
 				runner := &fakeRunner{available: map[string]bool{"tmux": true, "fzf": true}}
@@ -810,6 +810,8 @@ func TestCLIMalformedInput(t *testing.T) {
 		{name: "removed identities flag", args: []string{"list", "-identities"}, want: "flag provided but not defined"},
 		{name: "rows positional", args: []string{"rows", "client"}, want: "unexpected argument"},
 		{name: "removed legacy flag", args: []string{"select", "--legacy-claude"}, want: "flag provided but not defined"},
+		{name: "version positional", args: []string{"version", "extra"}, want: "unexpected argument"},
+		{name: "unknown version flag", args: []string{"version", "-bogus"}, want: "flag provided but not defined"},
 		{name: "unknown terminate flag", args: []string{"terminate", "-bogus"}, want: "flag provided but not defined"},
 	}
 	for _, tt := range tests {

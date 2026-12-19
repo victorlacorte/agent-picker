@@ -28,8 +28,11 @@ func (a *App) Main(ctx context.Context, args []string) int {
 	}
 
 	command := args[0]
-	if command == "terminate" {
+	switch command {
+	case "terminate":
 		return a.terminateCommand(ctx, args[1:])
+	case "version":
+		return a.versionCommand(args[1:])
 	}
 	if command != "popup" && command != "select" && command != "list" && command != "rows" {
 		fmt.Fprintf(a.Stderr, "agent-picker: unknown command %q\n", command)
@@ -173,6 +176,7 @@ func (a *App) printUsage() {
 	fmt.Fprintln(a.Stderr, "Usage:")
 	fmt.Fprintf(a.Stderr, "  agent-picker popup [-provider %s] [TMUX_CLIENT]\n", providerUsage)
 	fmt.Fprintf(a.Stderr, "  agent-picker list [-provider %s]\n", providerUsage)
+	fmt.Fprintln(a.Stderr, "  agent-picker version")
 	fmt.Fprintln(a.Stderr, "Used by the picker itself:")
 	fmt.Fprintf(a.Stderr, "  agent-picker select [-provider %s]\n", providerUsage)
 	fmt.Fprintf(a.Stderr, "  agent-picker rows [-provider %s]\n", providerUsage)

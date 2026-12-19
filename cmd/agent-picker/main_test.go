@@ -1,6 +1,7 @@
 package main
 
 import (
+	"debug/buildinfo"
 	"errors"
 	"fmt"
 	"os"
@@ -284,5 +285,17 @@ func aliasTools(t *testing.T, directory string, names ...string) {
 		if err := os.Symlink(fakeBinary, filepath.Join(directory, name)); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// version reports the module version that Go stamped into the binary.
+func TestVersionBlackBox(t *testing.T) {
+	info, err := buildinfo.ReadFile(pickerBinary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, err := exec.Command(pickerBinary, "version").CombinedOutput()
+	if want := "agent-picker " + info.Main.Version + "\n"; err != nil || string(output) != want {
+		t.Fatalf("version: %v\n%q, want %q", err, output, want)
 	}
 }
