@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -40,7 +41,7 @@ type claudeSession struct {
 // The Claude adapter retains behavior adapted from
 // craftzdog/tmux-claude-session-manager. See THIRD_PARTY_NOTICES.md.
 func (a *App) collectClaudeAgents(ctx context.Context, inventory *discoveryInventory) []Agent {
-	config := getenv("CLAUDE_CONFIG_DIR")
+	config := os.Getenv("CLAUDE_CONFIG_DIR")
 	if config == "" {
 		config = filepath.Join(a.Home, ".claude")
 	}
@@ -109,7 +110,7 @@ func (a *App) collectCodexAgents(ctx context.Context, inventory *discoveryInvent
 	})
 	ttys := slices.Sorted(maps.Keys(leaders))
 	activity := a.openFileMTimes(ctx, owners, func(path string) bool {
-		base := getenv("CODEX_HOME")
+		base := os.Getenv("CODEX_HOME")
 		if base == "" {
 			base = filepath.Join(a.Home, ".codex")
 		}
@@ -279,10 +280,10 @@ func (c *cursorInstall) matches(command string) bool {
 
 // The Cursor CLI keeps chat databases under its configuration directory.
 func cursorChatsDir(home string) string {
-	if dir := strings.TrimSpace(getenv("CURSOR_CONFIG_DIR")); dir != "" {
+	if dir := strings.TrimSpace(os.Getenv("CURSOR_CONFIG_DIR")); dir != "" {
 		return filepath.Join(dir, "chats")
 	}
-	if xdg := strings.TrimSpace(getenv("XDG_CONFIG_HOME")); xdg != "" {
+	if xdg := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); xdg != "" {
 		return filepath.Join(xdg, "cursor", "chats")
 	}
 	return filepath.Join(home, ".cursor", "chats")

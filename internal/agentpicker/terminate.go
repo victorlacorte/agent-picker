@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -43,7 +44,7 @@ func (a *App) terminateCommand(ctx context.Context, args []string) int {
 		fmt.Fprintln(a.Stderr, message)
 		messageCtx, cancelMessage := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
 		defer cancelMessage()
-		a.displayMessage(messageCtx, getenv("AGENT_PICKER_CLIENT"), message)
+		a.displayMessage(messageCtx, os.Getenv("AGENT_PICKER_CLIENT"), message)
 		return 1
 	}
 	return 0

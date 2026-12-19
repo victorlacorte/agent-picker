@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 )
 
@@ -12,7 +13,7 @@ type discoveryResult struct {
 }
 
 func (a *App) Select(ctx context.Context, provider string) {
-	client := getenv("AGENT_PICKER_CLIENT")
+	client := os.Getenv("AGENT_PICKER_CLIENT")
 	for _, tool := range []string{"tmux", "fzf"} {
 		if _, err := a.Runner.LookPath(tool); err == nil {
 			continue

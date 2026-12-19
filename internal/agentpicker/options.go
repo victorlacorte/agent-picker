@@ -69,9 +69,3 @@ func shellQuote(value string) string {
 	}
 	return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'"
 }
-
-func getenv(key string) string {
-	// Kept behind a function to make all provider environment dependencies
-	// explicit in one place.
-	return envLookup(key)
-}
