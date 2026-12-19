@@ -3,6 +3,8 @@ package agentpicker
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -17,17 +19,27 @@ type pane struct {
 	ID, Location, Path string
 }
 
+// discoveryInventory holds the processes and tmux panes that every provider
+// matches against. It is read in the background while providers prepare.
 type discoveryInventory struct {
-	wg        sync.WaitGroup
-	processes map[int]process
-	panes     map[string]pane
+	wg                  sync.WaitGroup
+	processes           map[int]process
+	panes               map[string]pane
+	processErr, paneErr error
 }
 
 func (a *App) startInventory(ctx context.Context) *discoveryInventory {
 	inventory := &discoveryInventory{}
-	inventory.wg.Go(func() { inventory.processes = a.processInventory(ctx) })
-	inventory.wg.Go(func() { inventory.panes = a.panes(ctx) })
+	inventory.wg.Go(func() { inventory.processes, inventory.processErr = a.processInventory(ctx) })
+	inventory.wg.Go(func() { inventory.panes, inventory.paneErr = a.panes(ctx) })
 	return inventory
+}
+
+// wait blocks until the inventory is read, and reports whether that failed.
+// Providers stop early on failure, and collectAgents reports the error once.
+func (inventory *discoveryInventory) wait() error {
+	inventory.wg.Wait()
+	return errors.Join(inventory.processErr, inventory.paneErr)
 }
 
 // claudeRecord is one of the files Claude Code keeps in its sessions directory
@@ -42,14 +54,19 @@ type claudeRecord struct {
 
 // The Claude adapter retains behavior adapted from
 // craftzdog/tmux-claude-session-manager. See THIRD_PARTY_NOTICES.md.
-func (a *App) collectClaudeAgents(ctx context.Context, inventory *discoveryInventory) []Agent {
+func (a *App) collectClaudeAgents(ctx context.Context, inventory *discoveryInventory) ([]Agent, error) {
 	config := os.Getenv("CLAUDE_CONFIG_DIR")
 	if config == "" {
 		config = filepath.Join(a.Home, ".claude")
 	}
-	matches, _ := a.FS.Glob(filepath.Join(config, "sessions", "*.json"))
+	matches, err := a.FS.Glob(filepath.Join(config, "sessions", "*.json"))
+	if err != nil {
+		return nil, fmt.Errorf("find Claude agent records: %w", err)
+	}
 	records := make(map[int]claudeRecord)
 	for _, match := range matches {
+		// A record that cannot be read, such as one being removed as its agent
+		// exits, only hides that agent.
 		data, err := a.FS.ReadFile(match)
 		if err != nil {
 			continue
@@ -65,7 +82,9 @@ func (a *App) collectClaudeAgents(ctx context.Context, inventory *discoveryInven
 		record.modified = info.ModTime()
 		records[record.PID] = record
 	}
-	inventory.wg.Wait()
+	if inventory.wait() != nil {
+		return nil, nil
+	}
 	leaders, _ := foregroundAgents(inventory, func(p process) bool {
 		record, ok := records[p.pid]
 		// A record older than this process belongs to an earlier use of the PID.
@@ -80,7 +99,7 @@ func (a *App) collectClaudeAgents(ctx context.Context, inventory *discoveryInven
 			Location: pane.Location, Path: shortenHome(record.CWD, a.Home),
 		})
 	}
-	return agents
+	return agents, nil
 }
 
 func (a *App) transcriptMTime(config, sessionID string) time.Time {
@@ -98,12 +117,14 @@ func (a *App) transcriptMTime(config, sessionID string) time.Time {
 	return newest
 }
 
-func (a *App) collectCodexAgents(ctx context.Context, inventory *discoveryInventory) []Agent {
-	processName := a.option(ctx, "@codex_agent_process_name", "codex")
+func (a *App) collectCodexAgents(ctx context.Context, inventory *discoveryInventory) ([]Agent, error) {
+	processName, err := a.option(ctx, "@codex_agent_process_name", "codex")
+	if err != nil {
+		return nil, err
+	}
 	_, lookupErr := a.Runner.LookPath(processName)
-	inventory.wg.Wait()
-	if lookupErr != nil {
-		return nil
+	if inventory.wait() != nil || lookupErr != nil {
+		return nil, nil
 	}
 
 	base := filepath.Base(processName)
@@ -134,9 +155,12 @@ func (a *App) collectCodexAgents(ctx context.Context, inventory *discoveryInvent
 			Location: pane.Location, Path: shortenHome(pane.Path, a.Home),
 		})
 	}
-	return agents
+	return agents, nil
 }
 
+// openFileMTimes finds the newest accepted file each agent has open. Activity
+// is optional, so a missing or failing lsof only leaves it unknown. lsof also
+// exits nonzero when one of the processes has exited, and keeps the rest.
 func (a *App) openFileMTimes(ctx context.Context, owners map[int]int, accept func(string) bool) map[int]time.Time {
 	activity := make(map[int]time.Time)
 	if len(owners) == 0 {
@@ -181,8 +205,11 @@ func (a *App) openFileMTimes(ctx context.Context, owners map[int]int, accept fun
 // launcher replaces argv[0] with the invoked path, so the reported command is
 // usually a link such as ~/.local/bin/agent, and the bundled executable is a
 // plain "node".
-func (a *App) collectCursorAgents(ctx context.Context, inventory *discoveryInventory) []Agent {
-	processName := a.option(ctx, "@cursor_agent_process_name", "")
+func (a *App) collectCursorAgents(ctx context.Context, inventory *discoveryInventory) ([]Agent, error) {
+	processName, err := a.option(ctx, "@cursor_agent_process_name", "")
+	if err != nil {
+		return nil, err
+	}
 	automatic := processName == ""
 	names := []string{processName}
 	if processName == "" {
@@ -211,9 +238,8 @@ func (a *App) collectCursorAgents(ctx context.Context, inventory *discoveryInven
 			resolved: make(map[string]bool),
 		})
 	}
-	inventory.wg.Wait()
-	if len(installs) == 0 {
-		return nil
+	if inventory.wait() != nil || len(installs) == 0 {
+		return nil, nil
 	}
 	leaders, owners := foregroundAgents(inventory, func(process process) bool {
 		for _, cursor := range installs {
@@ -242,7 +268,7 @@ func (a *App) collectCursorAgents(ctx context.Context, inventory *discoveryInven
 			Location: pane.Location, Path: shortenHome(pane.Path, a.Home),
 		})
 	}
-	return agents
+	return agents, nil
 }
 
 // cursorInstallRoot returns the directory holding every installed version, so
@@ -291,10 +317,10 @@ func cursorChatsDir(home string) string {
 	return filepath.Join(home, ".cursor", "chats")
 }
 
-func (a *App) panes(ctx context.Context) map[string]pane {
+func (a *App) panes(ctx context.Context) (map[string]pane, error) {
 	out, err := a.run(ctx, "tmux", "list-panes", "-a", "-F", "#{pane_tty}\t#{pane_id}\t#{session_name}\t#{session_name}:#{window_index}.#{pane_index}\t#{pane_current_path}")
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("list tmux panes: %w", err)
 	}
 	panes := make(map[string]pane)
 	for line := range strings.SplitSeq(out, "\n") {
@@ -305,5 +331,5 @@ func (a *App) panes(ctx context.Context) map[string]pane {
 		tty := strings.TrimPrefix(fields[0], "/dev/")
 		panes[tty] = pane{ID: fields[1], Location: fields[3], Path: fields[4]}
 	}
-	return panes
+	return panes, nil
 }

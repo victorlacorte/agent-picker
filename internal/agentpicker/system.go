@@ -3,6 +3,7 @@ package agentpicker
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -121,13 +122,47 @@ func NewApp() *App {
 }
 
 func (a *App) run(ctx context.Context, name string, args ...string) (string, error) {
-	return a.Runner.Run(ctx, Command{Name: name, Args: args})
+	return a.runCommand(ctx, Command{Name: name, Args: args})
 }
 
-func (a *App) tmux(ctx context.Context, args ...string) string {
-	out, err := a.run(ctx, "tmux", args...)
+// runCommand runs a command whose standard error is not shown to the user, and
+// keeps that output in the error so that failures can be explained.
+func (a *App) runCommand(ctx context.Context, command Command) (string, error) {
+	var stderr strings.Builder
+	command.Stderr = &stderr
+	out, err := a.Runner.Run(ctx, command)
 	if err != nil {
-		return ""
+		return out, &commandError{detail: strings.TrimSpace(stderr.String()), err: err}
 	}
-	return trimLine(out)
+	return out, nil
+}
+
+// commandError describes a failed command by what it wrote to standard error,
+// or by its exit status if it wrote nothing. Callers add what was attempted.
+type commandError struct {
+	detail string
+	err    error
+}
+
+func (e *commandError) Error() string {
+	if e.detail != "" {
+		return e.detail
+	}
+	return e.err.Error()
+}
+
+func (e *commandError) Unwrap() error { return e.err }
+
+// exitCode returns the exit status of a command that ran and failed.
+func exitCode(err error) (int, bool) {
+	var exit interface{ ExitCode() int }
+	if errors.As(err, &exit) {
+		return exit.ExitCode(), true
+	}
+	return 0, false
+}
+
+func (a *App) tmux(ctx context.Context, args ...string) (string, error) {
+	out, err := a.run(ctx, "tmux", args...)
+	return trimLine(out), err
 }

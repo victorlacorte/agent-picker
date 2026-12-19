@@ -69,6 +69,57 @@ func TestPopupBlackBoxWithExplicitCommand(t *testing.T) {
 	}
 }
 
+func TestFailuresBlackBox(t *testing.T) {
+	tests := []struct {
+		name     string
+		args     []string
+		env      []string
+		code     int
+		stderr   string
+		messages string
+	}{
+		{name: "list", args: []string{"list"}, env: []string{"AGENT_PICKER_TEST_TMUX_FAIL=list-panes"},
+			code: 1, stderr: "agent-picker: list tmux panes: fake tmux list-panes failed\n"},
+		{name: "popup after select reported", args: []string{"popup", "blackbox"}, env: []string{"AGENT_PICKER_TEST_POPUP_STATUS=3"}},
+		{name: "popup failed", args: []string{"popup", "blackbox"}, env: []string{"AGENT_PICKER_TEST_TMUX_FAIL=display-popup"},
+			messages: "display-message -c blackbox agent-picker: open popup: fake tmux display-popup failed\n"},
+		{name: "popup failed without client", args: []string{"popup"}, env: []string{"AGENT_PICKER_TEST_TMUX_FAIL=display-popup"},
+			code: 1, stderr: "agent-picker: open popup: fake tmux display-popup failed\n"},
+		{name: "select in popup without fzf", args: []string{"select"}, env: []string{"AGENT_PICKER_CLIENT=blackbox"},
+			code: 3, messages: "display-message -c blackbox agent-picker: fzf is required\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tmp := t.TempDir()
+			aliasTools(t, tmp, "tmux", "ps")
+			log := filepath.Join(tmp, "tmux.log")
+			command := exec.Command(pickerBinary, tt.args...)
+			// Only the fakes are on PATH, so fzf is missing.
+			command.Env = append(os.Environ(), append([]string{"PATH=" + tmp, "AGENT_PICKER_TEST_LOG=" + log}, tt.env...)...)
+			var stderr strings.Builder
+			command.Stderr = &stderr
+			err := command.Run()
+			code := 0
+			var exit *exec.ExitError
+			if errors.As(err, &exit) {
+				code = exit.ExitCode()
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			contents, _ := os.ReadFile(log)
+			var messages strings.Builder
+			for line := range strings.Lines(string(contents)) {
+				if strings.HasPrefix(line, "display-message -c") {
+					messages.WriteString(line)
+				}
+			}
+			if code != tt.code || stderr.String() != tt.stderr || messages.String() != tt.messages {
+				t.Fatalf("code=%d stderr=%q messages=%q", code, stderr.String(), messages.String())
+			}
+		})
+	}
+}
+
 func TestListBlackBoxWithProviderAliases(t *testing.T) {
 	tmp := t.TempDir()
 	binary := pickerBinary

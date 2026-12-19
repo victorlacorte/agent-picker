@@ -26,7 +26,7 @@ func (a *App) terminateCommand(ctx context.Context, args []string) int {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
-		return 2
+		return exitUsage
 	}
 	*provider = strings.TrimSpace(*provider) // fzf's provider display is padded.
 	paneNumber, paneErr := strconv.Atoi(strings.TrimPrefix(*pane, "%"))
@@ -35,17 +35,16 @@ func (a *App) terminateCommand(ctx context.Context, args []string) int {
 		identityErr != nil || len(decoded) != 32 || flags.NArg() != 0 {
 		fmt.Fprintln(a.Stderr, "agent-picker terminate: provider, pane, positive PID, and process identity are required")
 		flags.Usage()
-		return 2
+		return exitUsage
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	if err := a.terminate(ctx, *provider, *pane, *pid, *identity); err != nil {
+		// fzf runs terminate silently, so the error is also shown in tmux.
 		message := "agent-picker: " + err.Error()
 		fmt.Fprintln(a.Stderr, message)
-		messageCtx, cancelMessage := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
-		defer cancelMessage()
-		a.displayMessage(messageCtx, os.Getenv("AGENT_PICKER_CLIENT"), message)
-		return 1
+		_ = a.displayMessage(ctx, os.Getenv("AGENT_PICKER_CLIENT"), message)
+		return exitFailure
 	}
 	return 0
 }
@@ -56,8 +55,12 @@ func (a *App) terminate(ctx context.Context, provider, pane string, pid int, ide
 		return changed
 	}
 	// Re-run provider and pane validation, rather than trusting an old fzf row.
+	agents, err := a.Agents(ctx, provider)
+	if err != nil {
+		return err
+	}
 	found := false
-	for _, agent := range a.Agents(ctx, provider) {
+	for _, agent := range agents {
 		if agent.PID == pid && agent.Pane == pane && agent.Identity == identity {
 			found = true
 			break
@@ -67,7 +70,10 @@ func (a *App) terminate(ctx context.Context, provider, pane string, pid int, ide
 		return changed
 	}
 	// Sample again immediately before the signal to narrow the discovery race.
-	p, ok := a.readProcesses(ctx, "-p", strconv.Itoa(pid), "-o", processFormat)[pid]
+	p, ok, err := a.readProcess(ctx, pid)
+	if err != nil {
+		return err
+	}
 	if !ok || !p.foreground() || p.identity() != identity {
 		return changed
 	}

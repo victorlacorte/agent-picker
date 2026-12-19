@@ -2,35 +2,41 @@ package agentpicker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"strings"
+	"time"
 )
 
 type discoveryResult struct {
 	empty bool
+	err   error
 }
 
-func (a *App) Select(ctx context.Context, provider string) {
-	client := os.Getenv("AGENT_PICKER_CLIENT")
+// pickerClient returns the tmux client that opened the popup, and whether
+// select runs inside one.
+func pickerClient() (string, bool) {
+	return os.LookupEnv("AGENT_PICKER_CLIENT")
+}
+
+// Select runs the picker. It returns nil when the user jumps to an agent,
+// cancels, or there are no agents to pick from.
+func (a *App) Select(ctx context.Context, provider string) error {
 	for _, tool := range []string{"tmux", "fzf"} {
-		if _, err := a.Runner.LookPath(tool); err == nil {
-			continue
+		if _, err := a.Runner.LookPath(tool); err != nil {
+			return errors.New(tool + " is required")
 		}
-		if _, err := a.Runner.LookPath("tmux"); err == nil {
-			a.displayMessage(ctx, client, "agent-picker: "+tool+" is required")
-		} else {
-			fmt.Fprintf(a.Stderr, "agent-picker: %s is required\n", tool)
-		}
-		return
 	}
 
-	options := a.option(ctx, "@agent_fzf_options", "")
+	options, err := a.option(ctx, "@agent_fzf_options", "")
+	if err != nil {
+		return err
+	}
 	extra, err := SplitShellWords(options)
 	if err != nil {
-		a.displayMessage(ctx, client, "agent-picker: invalid fzf options: "+err.Error())
-		return
+		return fmt.Errorf("invalid fzf options: %w", err)
 	}
 	header := "Agents: enter jump, ctrl-x terminate"
 	if label := providerLabel(provider); label != "" {
@@ -44,24 +50,34 @@ func (a *App) Select(ctx context.Context, provider string) {
 	}
 	args = append(args, extra...)
 
+	// fzf starts while discovery runs. Discovery stops fzf if it fails or finds
+	// no agents, and fzf exiting first stops discovery.
 	discoveryCtx, cancelDiscovery := context.WithCancel(ctx)
+	defer cancelDiscovery()
 	reader, writer := io.Pipe()
 	result := make(chan discoveryResult, 1)
 	go func() {
-		snapshot := a.snapshot(discoveryCtx, provider)
-		empty := len(snapshot.agents) == 0 && discoveryCtx.Err() == nil
-		if empty {
+		snapshot, err := a.snapshot(discoveryCtx, provider)
+		switch {
+		case discoveryCtx.Err() != nil:
+			_ = writer.CloseWithError(discoveryCtx.Err())
+			result <- discoveryResult{}
+		case err != nil:
+			_ = writer.CloseWithError(err)
+			result <- discoveryResult{err: err}
+			cancelDiscovery()
+		case len(snapshot.agents) == 0:
 			_ = writer.Close()
 			result <- discoveryResult{empty: true}
 			cancelDiscovery()
-			return
+		default:
+			_, writeErr := io.WriteString(writer, snapshot.selectionRows())
+			_ = writer.CloseWithError(writeErr)
+			result <- discoveryResult{}
 		}
-		_, writeErr := io.WriteString(writer, snapshot.selectionRows())
-		_ = writer.CloseWithError(writeErr)
-		result <- discoveryResult{}
 	}()
 
-	selected, _ := a.Runner.Run(discoveryCtx, Command{
+	selected, fzfErr := a.Runner.Run(discoveryCtx, Command{
 		Name: "fzf", Args: args, Input: reader, Stderr: a.Stderr,
 		Env: map[string]string{
 			"FZF_DEFAULT_OPTS": "", "AGENT_PICKER": a.Executable,
@@ -71,35 +87,78 @@ func (a *App) Select(ctx context.Context, provider string) {
 	cancelDiscovery()
 	_ = reader.CloseWithError(context.Canceled)
 	discovery := <-result
-	if discovery.empty {
-		a.displayMessage(ctx, client, noAgentsMessage(provider))
-		return
+	switch {
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case discovery.err != nil:
+		return discovery.err
+	case discovery.empty:
+		return a.notify(ctx, noAgentsMessage(provider))
+	case fzfErr != nil:
+		// fzf exits 1 when nothing matches the query, and 130 when cancelled.
+		if code, ok := exitCode(fzfErr); ok && (code == 1 || code == 130) {
+			return nil
+		}
+		return fmt.Errorf("fzf failed: %w", fzfErr)
 	}
 
 	selected = trimLine(selected)
 	if selected == "" {
-		return
+		return nil
 	}
 	fields := strings.Split(selected, "\t")
 	if len(fields) < 3 {
-		return
+		return fmt.Errorf("unexpected selection from fzf: %q", selected)
 	}
-	pane := fields[0]
-	session := a.tmux(ctx, "display-message", "-p", "-t", pane, "#{session_name}")
-	if client != "" {
-		_, _ = a.run(ctx, "tmux", "switch-client", "-c", client, "-t", session)
-	} else {
-		_, _ = a.run(ctx, "tmux", "switch-client", "-t", session)
+	if err := a.jump(ctx, fields[0]); err != nil {
+		return fmt.Errorf("jump to pane %s: %w", fields[0], err)
 	}
-	_, _ = a.run(ctx, "tmux", "select-window", "-t", pane)
-	_, _ = a.run(ctx, "tmux", "select-pane", "-t", pane)
+	return nil
 }
 
-func (a *App) displayMessage(ctx context.Context, client, message string) {
+func (a *App) jump(ctx context.Context, pane string) error {
+	session, err := a.tmux(ctx, "display-message", "-p", "-t", pane, "#{session_name}")
+	if err != nil {
+		return err
+	}
+	switchArgs := []string{"switch-client"}
+	if client, _ := pickerClient(); client != "" {
+		switchArgs = append(switchArgs, "-c", client)
+	}
+	for _, args := range [][]string{
+		append(switchArgs, "-t", session),
+		{"select-window", "-t", pane},
+		{"select-pane", "-t", pane},
+	} {
+		if _, err := a.run(ctx, "tmux", args...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// notify tells the user something that is not an error. In the popup, which
+// closes as soon as select exits, that takes a tmux message.
+func (a *App) notify(ctx context.Context, message string) error {
+	if client, inPopup := pickerClient(); inPopup {
+		return a.displayMessage(ctx, client, message)
+	}
+	_, err := fmt.Fprintln(a.Stderr, message)
+	return err
+}
+
+// displayMessage shows a message in tmux. It still tries briefly after ctx is
+// cancelled, so that the user learns why the picker stopped.
+func (a *App) displayMessage(ctx context.Context, client, message string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+	defer cancel()
 	args := []string{"display-message"}
 	if client != "" {
 		args = append(args, "-c", client)
 	}
 	args = append(args, message)
-	_, _ = a.run(ctx, "tmux", args...)
+	if _, err := a.run(ctx, "tmux", args...); err != nil {
+		return fmt.Errorf("show tmux message: %w", err)
+	}
+	return nil
 }

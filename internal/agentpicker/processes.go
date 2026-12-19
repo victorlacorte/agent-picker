@@ -34,16 +34,30 @@ func (p process) identity() string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (a *App) processInventory(ctx context.Context) map[int]process {
-	return a.readProcesses(ctx, "-Ao", processFormat)
+func (a *App) processInventory(ctx context.Context) (map[int]process, error) {
+	out, err := a.ps(ctx, "-Ao", processFormat)
+	if err != nil {
+		return nil, fmt.Errorf("list processes: %w", err)
+	}
+	return parseProcesses(out), nil
 }
 
-func (a *App) readProcesses(ctx context.Context, args ...string) map[int]process {
-	out, err := a.Runner.Run(ctx, Command{Name: "ps", Args: args, Env: map[string]string{"LC_ALL": "C", "TZ": "UTC"}})
+// readProcess samples one process. It reports false if the process is gone.
+func (a *App) readProcess(ctx context.Context, pid int) (process, bool, error) {
+	out, err := a.ps(ctx, "-p", strconv.Itoa(pid), "-o", processFormat)
 	if err != nil {
-		return nil
+		// ps exits 1 without output when no process matches.
+		if code, ok := exitCode(err); ok && code == 1 && strings.TrimSpace(out) == "" {
+			return process{}, false, nil
+		}
+		return process{}, false, fmt.Errorf("inspect process %d: %w", pid, err)
 	}
-	return parseProcesses(out)
+	p, ok := parseProcesses(out)[pid]
+	return p, ok, nil
+}
+
+func (a *App) ps(ctx context.Context, args ...string) (string, error) {
+	return a.runCommand(ctx, Command{Name: "ps", Args: args, Env: map[string]string{"LC_ALL": "C", "TZ": "UTC"}})
 }
 
 func parseProcesses(out string) map[int]process {

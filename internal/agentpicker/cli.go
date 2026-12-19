@@ -8,13 +8,22 @@ import (
 	"strings"
 )
 
+// Exit statuses.
+const (
+	exitFailure = 1
+	exitUsage   = 2
+	// exitReported means that select failed and has already shown the error in
+	// tmux. display-popup -E passes it on, so popup does not show it again.
+	exitReported = 3
+)
+
 var providerUsage = strings.Join(append([]string{"all"}, providerNames()...), "|")
 
 func (a *App) Main(ctx context.Context, args []string) int {
 	if len(args) == 0 {
 		fmt.Fprintln(a.Stderr, "agent-picker: missing command")
 		a.printUsage()
-		return 2
+		return exitUsage
 	}
 
 	command := args[0]
@@ -24,7 +33,7 @@ func (a *App) Main(ctx context.Context, args []string) int {
 	if command != "popup" && command != "select" && command != "list" {
 		fmt.Fprintf(a.Stderr, "agent-picker: unknown command %q\n", command)
 		a.printUsage()
-		return 2
+		return exitUsage
 	}
 
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
@@ -40,12 +49,12 @@ func (a *App) Main(ctx context.Context, args []string) int {
 			return 0
 		}
 		flags.Usage()
-		return 2
+		return exitUsage
 	}
 	if !validProvider(*provider) {
 		fmt.Fprintf(a.Stderr, "agent-picker %s: invalid provider %q (want %s)\n", command, *provider, providerUsage)
 		flags.Usage()
-		return 2
+		return exitUsage
 	}
 
 	positionals := flags.Args()
@@ -54,33 +63,102 @@ func (a *App) Main(ctx context.Context, args []string) int {
 		if len(positionals) > 1 {
 			fmt.Fprintln(a.Stderr, "agent-picker popup: expected at most one TMUX_CLIENT")
 			flags.Usage()
-			return 2
+			return exitUsage
 		}
 		client := ""
 		if len(positionals) == 1 {
 			client = positionals[0]
 		}
-		a.Popup(ctx, *provider, client)
+		return a.popupCommand(ctx, *provider, client)
 	case "select":
 		if len(positionals) != 0 {
 			fmt.Fprintf(a.Stderr, "agent-picker select: unexpected argument %q\n", positionals[0])
 			flags.Usage()
-			return 2
+			return exitUsage
 		}
-		a.Select(ctx, *provider)
+		return a.selectCommand(ctx, *provider)
 	case "list":
 		if len(positionals) != 0 {
 			fmt.Fprintf(a.Stderr, "agent-picker list: unexpected argument %q\n", positionals[0])
 			flags.Usage()
-			return 2
+			return exitUsage
 		}
-		if identities {
-			fmt.Fprint(a.Stdout, a.snapshot(ctx, *provider).selectionRows())
-		} else {
-			a.List(ctx, *provider)
-		}
+		return a.listCommand(ctx, *provider, identities)
 	}
 	return 0
+}
+
+// popupCommand runs from a tmux key binding when given a client. run-shell
+// drops stderr there, and on a nonzero status replaces the pane with an error,
+// so a failure is shown as one tmux message instead.
+func (a *App) popupCommand(ctx context.Context, provider, client string) int {
+	err := a.Popup(ctx, provider, client)
+	switch {
+	case err == nil:
+		return 0
+	case errors.Is(err, errReported):
+		if client != "" {
+			return 0
+		}
+		return exitFailure
+	}
+	message := failureMessage(ctx, err)
+	if client != "" {
+		displayErr := a.displayMessage(ctx, client, message)
+		if displayErr == nil {
+			return 0
+		}
+		fmt.Fprintln(a.Stderr, message)
+		fmt.Fprintln(a.Stderr, "agent-picker: "+displayErr.Error())
+		return exitFailure
+	}
+	fmt.Fprintln(a.Stderr, message)
+	return exitFailure
+}
+
+// selectCommand shows failures in tmux when it runs in the popup, which closes
+// as soon as select exits.
+func (a *App) selectCommand(ctx context.Context, provider string) int {
+	err := a.Select(ctx, provider)
+	if err == nil {
+		return 0
+	}
+	message := failureMessage(ctx, err)
+	if client, inPopup := pickerClient(); inPopup {
+		displayErr := a.displayMessage(ctx, client, message)
+		if displayErr == nil {
+			return exitReported
+		}
+		fmt.Fprintln(a.Stderr, message)
+		fmt.Fprintln(a.Stderr, "agent-picker: "+displayErr.Error())
+		return exitFailure
+	}
+	fmt.Fprintln(a.Stderr, message)
+	return exitFailure
+}
+
+func (a *App) listCommand(ctx context.Context, provider string, identities bool) int {
+	var err error
+	if identities {
+		var snapshot agentSnapshot
+		if snapshot, err = a.snapshot(ctx, provider); err == nil {
+			_, err = fmt.Fprint(a.Stdout, snapshot.selectionRows())
+		}
+	} else {
+		err = a.List(ctx, provider)
+	}
+	if err != nil {
+		fmt.Fprintln(a.Stderr, failureMessage(ctx, err))
+		return exitFailure
+	}
+	return 0
+}
+
+func failureMessage(ctx context.Context, err error) string {
+	if ctx.Err() != nil {
+		return "agent-picker: interrupted"
+	}
+	return "agent-picker: " + err.Error()
 }
 
 func validProvider(provider string) bool {

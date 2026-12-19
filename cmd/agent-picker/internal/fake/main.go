@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -23,6 +24,14 @@ func main() {
 	joined := strings.Join(args, " ")
 	switch name {
 	case "tmux":
+		if len(args) > 0 && args[0] == os.Getenv("AGENT_PICKER_TEST_TMUX_FAIL") {
+			_, _ = os.Stderr.WriteString("fake tmux " + args[0] + " failed\n")
+			os.Exit(1)
+		}
+		if len(args) > 0 && args[0] == "display-popup" {
+			status, _ := strconv.Atoi(os.Getenv("AGENT_PICKER_TEST_POPUP_STATUS"))
+			os.Exit(status)
+		}
 		switch joined {
 		case "show-option -gqv @agent_popup_width":
 			_, _ = os.Stdout.WriteString("77%")

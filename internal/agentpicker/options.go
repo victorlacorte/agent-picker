@@ -3,14 +3,19 @@ package agentpicker
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 )
 
-func (a *App) option(ctx context.Context, name, fallback string) string {
-	if value := a.tmux(ctx, "show-option", "-gqv", name); value != "" {
-		return value
+func (a *App) option(ctx context.Context, name, fallback string) (string, error) {
+	value, err := a.tmux(ctx, "show-option", "-gqv", name)
+	if err != nil {
+		return "", fmt.Errorf("read tmux option %s: %w", name, err)
 	}
-	return fallback
+	if value == "" {
+		return fallback, nil
+	}
+	return value, nil
 }
 
 // SplitShellWords accepts quoting and backslash escapes used by tmux fzf

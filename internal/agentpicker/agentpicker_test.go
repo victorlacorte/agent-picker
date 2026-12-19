@@ -256,7 +256,7 @@ func TestProvidersAndAggregation(t *testing.T) {
 		}
 	}
 	app := newTestApp(runner, &fakeClock{now: now}, home)
-	agents := app.Agents(t.Context(), "all")
+	agents := mustAgents(t, app, "all")
 	commands := runner.Commands()
 	if got := countCommand(commands, "ps", "-Ao pid=,ppid=,pgid=,tpgid=,tty=,stat=,lstart=,comm="); got != 1 {
 		t.Fatalf("process inventory ran %d times, want 1:\n%s", got, commandLines(commands))
@@ -284,7 +284,7 @@ func TestProvidersAndAggregation(t *testing.T) {
 	assertAgent(t, agents, Agent{Provider: "codex", Pane: "%3", PID: 200, Location: "codex-three:1.1", Path: "~/Project With Spaces", Activity: newTime})
 	assertAgent(t, agents, Agent{Provider: "codex", Pane: "%4", PID: 202, Location: "work:2.1", Path: "/tmp/loose path"})
 	assertAgent(t, agents, Agent{Provider: "cursor", Pane: "%5", PID: 300, Location: "cursor-five:1.1", Path: "/tmp/cursor path", Activity: freshChat})
-	rows := app.Rows(t.Context(), "all")
+	rows := mustRows(t, app, "all")
 	if !strings.Contains(rows, "\tclaude\t   1m\t") || !strings.Contains(rows, "\tcodex \t   2m\t") ||
 		!strings.Contains(rows, "\tcursor\t   4m\t") {
 		t.Fatalf("unexpected formatted rows:\n%s", rows)
@@ -319,7 +319,7 @@ func TestDiscoveryTasksOverlap(t *testing.T) {
 	app := newTestApp(runner, &fakeClock{now: time.Now()}, t.TempDir())
 	done := make(chan struct{})
 	go func() {
-		_ = app.Agents(t.Context(), "all")
+		_ = mustAgents(t, app, "all")
 		close(done)
 	}()
 
@@ -376,7 +376,7 @@ func TestCodexBatchesLsofAndKeepsPartialOutput(t *testing.T) {
 		return "", nil
 	}
 	app := newTestApp(runner, &fakeClock{now: now}, home)
-	agents := app.Agents(t.Context(), "codex")
+	agents := mustAgents(t, app, "codex")
 	assertAgent(t, agents, Agent{Provider: "codex", Pane: "%1", PID: 10, Activity: oneTime, Location: "one:1.1", Path: "/tmp/one"})
 	assertAgent(t, agents, Agent{Provider: "codex", Pane: "%2", PID: 20, Activity: twoTime, Location: "two:1.1", Path: "/tmp/two"})
 	if got := countCommand(runner.Commands(), "lsof", "-a -p 10,20 -Fn"); got != 1 {
@@ -428,7 +428,7 @@ func TestCursorIdentifiesAgentLeaders(t *testing.T) {
 		return "", nil
 	}
 	app := newTestApp(runner, &fakeClock{now: now}, home)
-	agents := app.Agents(t.Context(), "cursor")
+	agents := mustAgents(t, app, "cursor")
 	if len(agents) != 3 {
 		t.Fatalf("got %d agents, want the three agents in panes: %#v", len(agents), agents)
 	}
@@ -483,7 +483,7 @@ func TestCursorHonorsProcessNameOption(t *testing.T) {
 		return "", nil
 	}
 	app := newTestApp(runner, &fakeClock{now: time.Now()}, home)
-	agents := app.Agents(t.Context(), "cursor")
+	agents := mustAgents(t, app, "cursor")
 	if len(agents) != 1 {
 		t.Fatalf("got %d agents, want the renamed launcher: %#v", len(agents), agents)
 	}
@@ -518,7 +518,7 @@ func TestCursorIgnoresUnrelatedProcessesNamedAgent(t *testing.T) {
 		return "", nil
 	}
 	app := newTestApp(runner, &fakeClock{now: time.Now()}, home)
-	if agents := app.Agents(t.Context(), "cursor"); len(agents) != 0 {
+	if agents := mustAgents(t, app, "cursor"); len(agents) != 0 {
 		t.Fatalf("processes outside a Cursor installation were reported: %#v", agents)
 	}
 }
@@ -555,12 +555,12 @@ func TestProviderDegradation(t *testing.T) {
 		return "", nil
 	}
 	app := newTestApp(runner, &fakeClock{now: time.Now()}, t.TempDir())
-	agents := app.Agents(t.Context(), "all")
+	agents := mustAgents(t, app, "all")
 	if len(agents) != 1 || agents[0].Provider != "codex" || !agents[0].Activity.IsZero() {
 		t.Fatalf("malformed Claude or missing lsof affected Codex: %#v", agents)
 	}
 	runner.available["codex"] = false
-	if got := app.Agents(t.Context(), "codex"); len(got) != 0 {
+	if got := mustAgents(t, app, "codex"); len(got) != 0 {
 		t.Fatalf("missing provider command should disable provider: %#v", got)
 	}
 }
@@ -569,7 +569,7 @@ func TestClaudeDiscoveryDoesNotUseClaudeExecutable(t *testing.T) {
 	runner := &fakeRunner{}
 	app := newTestApp(runner, &fakeClock{now: time.Now()}, t.TempDir())
 
-	if agents := app.Agents(t.Context(), "claude"); len(agents) != 0 {
+	if agents := mustAgents(t, app, "claude"); len(agents) != 0 {
 		t.Fatalf("unexpected Claude agents: %#v", agents)
 	}
 	for _, lookup := range runner.Lookups() {
@@ -816,7 +816,9 @@ func TestSelectionNavigationAndCancellation(t *testing.T) {
 			}
 			app := newTestApp(runner, &fakeClock{now: time.Now()}, t.TempDir())
 			app.Stdout, app.Stderr = &strings.Builder{}, &strings.Builder{}
-			app.Select(t.Context(), "codex")
+			if err := app.Select(t.Context(), "codex"); err != nil {
+				t.Fatal(err)
+			}
 			calls := commandLines(runner.Commands())
 			for _, want := range tt.want {
 				if !strings.Contains(calls, "tmux "+want) {
@@ -857,7 +859,9 @@ func TestSelectionStartsFZFBeforeDiscoveryCompletes(t *testing.T) {
 	app.Stderr = &strings.Builder{}
 	done := make(chan struct{})
 	go func() {
-		app.Select(t.Context(), "claude")
+		if err := app.Select(t.Context(), "claude"); err != nil {
+			t.Error(err)
+		}
 		close(done)
 	}()
 
@@ -903,7 +907,9 @@ func TestSelectionEscapeCancelsBlockedDiscovery(t *testing.T) {
 	app.Stderr = &strings.Builder{}
 	done := make(chan struct{})
 	go func() {
-		app.Select(t.Context(), "claude")
+		if err := app.Select(t.Context(), "claude"); err != nil {
+			t.Error(err)
+		}
 		close(done)
 	}()
 	select {
@@ -967,7 +973,9 @@ func TestSelectionReceivesAlignedTSVRows(t *testing.T) {
 	}
 	app := newTestApp(runner, &fakeClock{now: time.Now()}, t.TempDir())
 	app.Stdout, app.Stderr = &strings.Builder{}, &strings.Builder{}
-	app.Select(t.Context(), "codex")
+	if err := app.Select(t.Context(), "codex"); err != nil {
+		t.Fatal(err)
+	}
 	if collections != 1 {
 		t.Fatalf("select collected agents %d times, want 1", collections)
 	}
@@ -1002,7 +1010,9 @@ func TestSelectionFZFOptions(t *testing.T) {
 	}
 	app := newTestApp(runner, &fakeClock{now: time.Now()}, t.TempDir())
 	app.Stdout, app.Stderr = &strings.Builder{}, &strings.Builder{}
-	app.Select(t.Context(), "all")
+	if err := app.Select(t.Context(), "all"); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func containsArgument(arguments []string, name, following string) bool {
@@ -1031,7 +1041,9 @@ func TestPopupOptionsAndPrefixedSessionName(t *testing.T) {
 	}
 	app := newTestApp(runner, &fakeClock{now: time.Now()}, t.TempDir())
 	app.Stderr = &strings.Builder{}
-	app.Popup(t.Context(), "all", "client-one")
+	if err := app.Popup(t.Context(), "all", "client-one"); err != nil {
+		t.Fatal(err)
+	}
 	calls := commandLines(runner.Commands())
 	for _, want := range []string{
 		"tmux display-popup -c client-one -w 81% -h 72% -E AGENT_PICKER_CLIENT='client-one' '/bin/agent picker' select -provider 'all'",
@@ -1055,7 +1067,9 @@ func TestPopupNoHost(t *testing.T) {
 	}
 	app := newTestApp(runner, &fakeClock{}, t.TempDir())
 	app.Stderr = &strings.Builder{}
-	app.Popup(t.Context(), "all", "")
+	if err := app.Popup(t.Context(), "all", ""); err != nil {
+		t.Fatal(err)
+	}
 	calls := commandLines(runner.Commands())
 	if strings.Contains(calls, "display-popup -c") || !strings.Contains(calls, "tmux display-popup -w 90% -h 90%") {
 		t.Fatalf("no-host popup arguments are wrong:\n%s", calls)
@@ -1066,7 +1080,9 @@ func TestPopupStartsWithoutDiscoveryOrGlobalState(t *testing.T) {
 	runner := &fakeRunner{available: map[string]bool{"tmux": true}}
 	app := newTestApp(runner, &fakeClock{}, t.TempDir())
 	app.Stderr = &strings.Builder{}
-	app.Popup(t.Context(), "claude", "client-one")
+	if err := app.Popup(t.Context(), "claude", "client-one"); err != nil {
+		t.Fatal(err)
+	}
 	calls := commandLines(runner.Commands())
 	if !strings.Contains(calls, "tmux display-popup -c client-one") {
 		t.Fatalf("popup was not displayed:\n%s", calls)
@@ -1103,7 +1119,9 @@ func TestEmptySelectClosesFZFAndMessagesOriginatingClient(t *testing.T) {
 			}
 			app := newTestApp(runner, &fakeClock{}, t.TempDir())
 			app.Stderr = &strings.Builder{}
-			app.Select(t.Context(), tt.provider)
+			if err := app.Select(t.Context(), tt.provider); err != nil {
+				t.Fatal(err)
+			}
 			calls := commandLines(runner.Commands())
 			if !strings.Contains(calls, "tmux display-message -c origin-client "+tt.message) {
 				t.Fatalf("missing empty-state message:\n%s", calls)
@@ -1175,4 +1193,31 @@ func countCommandPrefix(commands []Command, name, argsPrefix string) int {
 		}
 	}
 	return count
+}
+
+func mustAgents(t *testing.T, app *App, provider string) []Agent {
+	t.Helper()
+	agents, err := app.Agents(t.Context(), provider)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return agents
+}
+
+func mustRows(t *testing.T, app *App, provider string) string {
+	t.Helper()
+	rows, err := app.Rows(t.Context(), provider)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rows
+}
+
+func mustCollect(t *testing.T, collect func(context.Context, *discoveryInventory) ([]Agent, error), inventory *discoveryInventory) []Agent {
+	t.Helper()
+	agents, err := collect(t.Context(), inventory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return agents
 }
