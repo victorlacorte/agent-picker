@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -46,7 +47,7 @@ func (a *App) fzfArgs(ctx context.Context, provider string) ([]string, error) {
 		"--preview=tmux capture-pane -ept " + pickerPaneField, "--preview-window=up,70%,follow",
 		`--bind=ctrl-x:execute-silent("$AGENT_PICKER" terminate -provider ` + pickerProviderField +
 			` -pane ` + pickerPaneField + ` -pid ` + pickerPIDField + ` -identity ` + pickerIdentityField +
-			`)+reload(sleep 0.3; "$AGENT_PICKER" rows -provider "$AGENT_PICKER_PROVIDER")`,
+			`)+reload("$AGENT_PICKER" rows -provider "$AGENT_PICKER_PROVIDER")`,
 	}
 	return append(args, extra...), nil
 }
@@ -87,6 +88,10 @@ func (a *App) Select(ctx context.Context, provider string) error {
 		}
 	}()
 
+	// Checked while discovery runs, so that it does not delay the picker.
+	if a.fzfClosesWhenEmpty(discoveryCtx) {
+		args = append([]string{closeWhenEmptyBinding}, args...)
+	}
 	selected, fzfErr := a.Runner.Run(discoveryCtx, Command{
 		Name: "fzf", Args: args, Input: reader, Stderr: a.Stderr,
 		Env: map[string]string{
@@ -124,6 +129,37 @@ func (a *App) Select(ctx context.Context, provider string) error {
 		return fmt.Errorf("jump to pane %s: %w", fields[0], err)
 	}
 	return nil
+}
+
+// closeWhenEmptyBinding closes the picker once a reload, such as the one after
+// terminating the last agent, leaves no agents. A query that matches nothing
+// does not close it, since $FZF_TOTAL_COUNT counts every row.
+const closeWhenEmptyBinding = `--bind=load:transform:[ "$FZF_TOTAL_COUNT" -eq 0 ] && echo abort`
+
+// fzfClosesWhenEmpty reports whether fzf supports closeWhenEmptyBinding, which
+// needs $FZF_TOTAL_COUNT from fzf 0.46. Older versions keep an empty picker.
+func (a *App) fzfClosesWhenEmpty(ctx context.Context) bool {
+	out, err := a.run(ctx, "fzf", "--version")
+	return err == nil && versionAtLeast(out, 0, 46)
+}
+
+// versionAtLeast reads a version such as "0.75.0 (Homebrew)". It reports false
+// if the version cannot be read.
+func versionAtLeast(version string, major, minor int) bool {
+	fields := strings.Fields(version)
+	if len(fields) == 0 {
+		return false
+	}
+	parts := strings.SplitN(fields[0], ".", 3)
+	if len(parts) < 2 {
+		return false
+	}
+	gotMajor, majorErr := strconv.Atoi(parts[0])
+	gotMinor, minorErr := strconv.Atoi(parts[1])
+	if majorErr != nil || minorErr != nil {
+		return false
+	}
+	return gotMajor > major || gotMajor == major && gotMinor >= minor
 }
 
 func (a *App) jump(ctx context.Context, pane string) error {

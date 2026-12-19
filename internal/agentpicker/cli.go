@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"os"
 	"strings"
 )
 
@@ -84,7 +85,13 @@ func (a *App) Main(ctx context.Context, args []string) int {
 			write = a.PickerRows
 		}
 		if err := write(ctx, *provider); err != nil {
-			fmt.Fprintln(a.Stderr, failureMessage(ctx, err))
+			message := failureMessage(ctx, err)
+			fmt.Fprintln(a.Stderr, message)
+			// fzf runs rows to reload, and closes once it is left with no
+			// rows, so the error is also shown in tmux.
+			if command == "rows" {
+				_ = a.displayMessage(ctx, os.Getenv("AGENT_PICKER_CLIENT"), message)
+			}
 			return exitFailure
 		}
 		return 0

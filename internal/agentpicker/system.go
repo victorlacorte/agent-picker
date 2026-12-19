@@ -41,6 +41,8 @@ type FileSystem interface {
 
 type Clock interface {
 	Now() time.Time
+	// Sleep waits for d, or returns the context's error if it ends first.
+	Sleep(context.Context, time.Duration) error
 }
 
 type OSRunner struct{}
@@ -96,6 +98,17 @@ func (OSFileSystem) EvalSymlinks(name string) (string, error) {
 type RealClock struct{}
 
 func (RealClock) Now() time.Time { return time.Now() }
+
+func (RealClock) Sleep(ctx context.Context, d time.Duration) error {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
 
 type App struct {
 	Runner     Runner

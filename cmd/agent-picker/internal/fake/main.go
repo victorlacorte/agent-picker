@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -53,7 +54,7 @@ func main() {
 				{"CURSOR", "ttys003", os.Getenv("AGENT_PICKER_TEST_CURSOR_PROCESS")},
 			} {
 				pid := os.Getenv("AGENT_PICKER_TEST_" + item.key + "_PID")
-				if pid != "" {
+				if pid != "" && running(pid) {
 					fmt.Printf("%s 1 %s %s %s S %s %s\n", pid, pid, pid, item.tty, started, item.command)
 				}
 			}
@@ -68,4 +69,11 @@ func main() {
 			time.Sleep(time.Hour)
 		}
 	}
+}
+
+// running reports whether a fixture process has not exited, so that the
+// fake ps stops listing it once it is gone.
+func running(pid string) bool {
+	n, err := strconv.Atoi(pid)
+	return err != nil || syscall.Kill(n, 0) != syscall.ESRCH
 }

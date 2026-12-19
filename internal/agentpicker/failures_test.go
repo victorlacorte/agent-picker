@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -330,5 +331,53 @@ func TestTerminateReportsInspectionFailures(t *testing.T) {
 	code, _, stderr := runMain(t, r, "terminate", "-provider", "codex", "-pane", "%1", "-pid", "100", "-identity", original.identity())
 	if want := "agent-picker: list tmux panes: no server running\n"; code != exitFailure || stderr != want {
 		t.Fatalf("code=%d stderr=%q", code, stderr)
+	}
+}
+
+func TestPickerClosesWhenEmptyOnlyWithSupportingFZF(t *testing.T) {
+	for _, tt := range []struct {
+		version string
+		want    bool
+	}{
+		{"0.75.0 (Homebrew)", true},
+		{"0.46.0 (devel)", true},
+		{"1.2", true},
+		{"0.45.3 (debian)", false},
+		{"0.44.1", false},
+		{"", false},
+		{"fzf", false},
+	} {
+		t.Run(tt.version, func(t *testing.T) {
+			runner := failingRunner(nil, "", exitStatus(130))
+			runner.fzfVersion = tt.version
+			if code, _, stderr := runMain(t, runner, "select"); code != 0 {
+				t.Fatalf("code=%d stderr=%q", code, stderr)
+			}
+			var picker []string
+			for _, command := range runner.Commands() {
+				if command.Name == "fzf" && command.Input != nil {
+					picker = command.Args
+				}
+			}
+			if got := slices.Contains(picker, closeWhenEmptyBinding); got != tt.want {
+				t.Fatalf("binding present=%v, want %v: %q", got, tt.want, picker)
+			}
+			if joined := strings.Join(picker, " "); strings.Contains(joined, "sleep") ||
+				!strings.Contains(joined, `)+reload("$AGENT_PICKER" rows -provider "$AGENT_PICKER_PROVIDER")`) {
+				t.Fatalf("terminate does not reload at once: %s", joined)
+			}
+		})
+	}
+}
+
+// fzf closes once a reload leaves it with no rows, so a failed reload must
+// not go unexplained.
+func TestRowsFailureIsShownInTmux(t *testing.T) {
+	t.Setenv("AGENT_PICKER_CLIENT", "origin")
+	runner := failingRunner(map[string]string{"tmux list-panes": "no server running"}, "", nil)
+	code, _, stderr := runMain(t, runner, "rows")
+	want := "agent-picker: list tmux panes: no server running"
+	if code != exitFailure || stderr != want+"\n" || strings.Join(messages(runner), "\n") != want {
+		t.Fatalf("code=%d stderr=%q messages=%q", code, stderr, messages(runner))
 	}
 }

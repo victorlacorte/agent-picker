@@ -258,13 +258,15 @@ func TestTerminateBlackBoxRechecksIdentityAndSignalsFixture(t *testing.T) {
 	if err := agent.Process.Signal(syscall.Signal(0)); err != nil {
 		t.Fatalf("stale identity signalled fixture: %v", err)
 	}
+	// Reap the fixture as soon as it exits, as its shell would, since
+	// terminate waits for it to be gone.
+	done := make(chan error, 1)
+	go func() { done <- agent.Wait() }()
 	terminate := exec.Command(binary, args...)
 	terminate.Env = env
 	if output, err := terminate.CombinedOutput(); err != nil {
 		t.Fatalf("terminate: %v\n%s", err, output)
 	}
-	done := make(chan error, 1)
-	go func() { done <- agent.Wait() }()
 	select {
 	case err := <-done:
 		var exit *exec.ExitError

@@ -464,8 +464,8 @@ func TestTerminateRevalidatesBeforeSignalling(t *testing.T) {
 						t.Error("ps dates are not normalized")
 					}
 					if c.Args[0] == "-p" {
-						if tc.missing {
-							return "", nil
+						if tc.missing || signals > 0 {
+							return "", exitStatus(1)
 						}
 						if tc.argv != nil {
 							r.argv[100] = tc.argv
@@ -510,6 +510,61 @@ func TestTerminateRevalidatesBeforeSignalling(t *testing.T) {
 			}
 			if (err == nil) != (tc.name == "unchanged signals once") {
 				t.Fatalf("error=%v", err)
+			}
+		})
+	}
+}
+
+func TestTerminateWaitsForExit(t *testing.T) {
+	original := foregroundProcess(100, 1, "codex")
+	reused := original
+	reused.started = reused.started.Add(time.Minute)
+	zombie := original
+	zombie.state = "Z"
+	for _, tc := range []struct {
+		name string
+		// after answers ps -p for the nth sample after the signal.
+		after   func(n int) (string, error)
+		samples int
+		wantErr string
+	}{
+		{name: "exits at once", after: func(int) (string, error) { return "", exitStatus(1) }, samples: 1},
+		{name: "exits later", samples: 4, after: func(n int) (string, error) {
+			if n < 4 {
+				return processLine(original), nil
+			}
+			return "", exitStatus(1)
+		}},
+		{name: "zombie", after: func(int) (string, error) { return processLine(zombie), nil }, samples: 1},
+		{name: "PID reused", after: func(int) (string, error) { return processLine(reused), nil }, samples: 1},
+		{name: "ignores SIGTERM", after: func(int) (string, error) { return processLine(original), nil },
+			samples: int(exitTimeout/exitPollInterval) + 1, wantErr: "agent is still running 2s after SIGTERM"},
+		{name: "ps fails", after: func(int) (string, error) { return "", errors.New("ps crashed") },
+			samples: 1, wantErr: "inspect process 100: ps crashed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &fakeRunner{available: map[string]bool{"codex": true}, argv: map[int][]string{100: {"codex"}}}
+			signals, samples := 0, 0
+			r.handle = func(c Command) (string, error) {
+				switch {
+				case c.Name == "ps" && c.Args[0] == "-p" && signals > 0:
+					samples++
+					return tc.after(samples)
+				case c.Name == "ps":
+					return processLine(original), nil
+				case c.Name == "tmux" && c.Args[0] == "list-panes":
+					return "/dev/ttys001\t%1\twork\twork:1.0\t/project\n", nil
+				case c.Name == "kill":
+					signals++
+				}
+				return "", nil
+			}
+			err := newTestApp(r, &fakeClock{}, t.TempDir()).terminate(t.Context(), "codex", "%1", 100, original.identity())
+			if signals != 1 || samples != tc.samples {
+				t.Fatalf("signals=%d samples=%d, want 1 and %d", signals, samples, tc.samples)
+			}
+			if tc.wantErr == "" && err != nil || tc.wantErr != "" && (err == nil || err.Error() != tc.wantErr) {
+				t.Fatalf("err=%v, want %q", err, tc.wantErr)
 			}
 		})
 	}

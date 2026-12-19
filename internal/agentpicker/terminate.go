@@ -89,5 +89,34 @@ func (a *App) terminate(ctx context.Context, provider, pane string, pid int, ide
 	if err := a.Runner.Terminate(pid); err != nil {
 		return fmt.Errorf("could not terminate process: %w", err)
 	}
-	return nil
+	return a.waitForExit(ctx, pid, identity)
+}
+
+// Exiting after SIGTERM.
+const (
+	exitTimeout      = 2 * time.Second
+	exitPollInterval = 50 * time.Millisecond
+)
+
+// waitForExit waits for a signalled agent to exit, so that the picker reloads
+// without it. An agent that ignores SIGTERM is left running, never killed.
+func (a *App) waitForExit(ctx context.Context, pid int, identity string) error {
+	deadline := a.Clock.Now().Add(exitTimeout)
+	for {
+		p, ok, err := a.readProcess(ctx, pid)
+		if err != nil {
+			return err
+		}
+		// A zombie has exited and only waits for its parent. A new identity
+		// means that the PID was reused after the agent exited.
+		if !ok || p.identity() != identity || strings.Contains(p.state, "Z") {
+			return nil
+		}
+		if !a.Clock.Now().Before(deadline) {
+			return fmt.Errorf("agent is still running %v after SIGTERM", exitTimeout)
+		}
+		if err := a.Clock.Sleep(ctx, exitPollInterval); err != nil {
+			return err
+		}
+	}
 }

@@ -23,8 +23,10 @@ type fakeRunner struct {
 	argErrors map[int]error
 	handle    func(Command) (string, error)
 	handleCtx func(context.Context, Command) (string, error)
-	commands  []Command
-	lookups   []string
+	// fzfVersion answers fzf --version, which no handler sees.
+	fzfVersion string
+	commands   []Command
+	lookups    []string
 }
 
 func (r *fakeRunner) LookPath(name string) (string, error) {
@@ -48,6 +50,9 @@ func (r *fakeRunner) Run(ctx context.Context, command Command) (string, error) {
 	r.commands = append(r.commands, command)
 	handle, handleCtx := r.handle, r.handleCtx
 	r.mu.Unlock()
+	if command.Name == "fzf" && reflect.DeepEqual(command.Args, []string{"--version"}) {
+		return r.fzfVersion, nil
+	}
 	if handleCtx != nil {
 		out, err := handleCtx(ctx, command)
 		if command.Name == "ps" {
@@ -130,6 +135,15 @@ func processFixture(out string) string {
 }
 
 func (c *fakeClock) Now() time.Time { return c.now }
+
+// Sleep advances the clock at once.
+func (c *fakeClock) Sleep(ctx context.Context, d time.Duration) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	c.now = c.now.Add(d)
+	return nil
+}
 
 func newTestApp(runner *fakeRunner, clock *fakeClock, home string) *App {
 	return &App{Runner: runner, FS: OSFileSystem{}, Clock: clock, Home: home, Executable: "/bin/agent picker"}
@@ -1175,7 +1189,7 @@ func TestEmptySelectClosesFZFAndMessagesOriginatingClient(t *testing.T) {
 			if !strings.Contains(calls, "tmux display-message -c origin-client "+tt.message) {
 				t.Fatalf("missing empty-state message:\n%s", calls)
 			}
-			if !strings.Contains(calls, "fzf ") {
+			if !hasCommandEnv(runner.Commands(), "fzf", "AGENT_PICKER_PROVIDER", tt.provider) {
 				t.Fatalf("empty select did not start fzf:\n%s", calls)
 			}
 			if strings.Contains(calls, "@agent_parent") || strings.Contains(calls, "set-option") {
