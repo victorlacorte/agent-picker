@@ -12,6 +12,10 @@ import (
 	"time"
 )
 
+// commandWaitDelay is how long a cancelled command has to exit after SIGTERM
+// before it is killed.
+const commandWaitDelay = 2 * time.Second
+
 type Command struct {
 	Name   string
 	Args   []string
@@ -54,6 +58,10 @@ func (OSRunner) Terminate(pid int) error {
 
 func (OSRunner) Run(ctx context.Context, command Command) (string, error) {
 	cmd := exec.CommandContext(ctx, command.Name, command.Args...)
+	// On cancellation, let children such as fzf restore the terminal before
+	// they are killed.
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = commandWaitDelay
 	var stdout bytes.Buffer
 	cmd.Stdin = command.Input
 	cmd.Stdout = &stdout
