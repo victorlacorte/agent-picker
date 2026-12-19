@@ -30,7 +30,9 @@ func (a *App) startInventory(ctx context.Context) *discoveryInventory {
 	return inventory
 }
 
-type claudeSession struct {
+// claudeRecord is one of the files Claude Code keeps in its sessions directory
+// for each running process.
+type claudeRecord struct {
 	PID       int    `json:"pid"`
 	SessionID string `json:"sessionId"`
 	CWD       string `json:"cwd"`
@@ -46,13 +48,13 @@ func (a *App) collectClaudeAgents(ctx context.Context, inventory *discoveryInven
 		config = filepath.Join(a.Home, ".claude")
 	}
 	matches, _ := a.FS.Glob(filepath.Join(config, "sessions", "*.json"))
-	sessions := make(map[int]claudeSession)
+	records := make(map[int]claudeRecord)
 	for _, match := range matches {
 		data, err := a.FS.ReadFile(match)
 		if err != nil {
 			continue
 		}
-		var record claudeSession
+		var record claudeRecord
 		if json.Unmarshal(data, &record) != nil || record.Kind != "interactive" || record.SessionID == "" {
 			continue
 		}
@@ -61,17 +63,17 @@ func (a *App) collectClaudeAgents(ctx context.Context, inventory *discoveryInven
 			continue
 		}
 		record.modified = info.ModTime()
-		sessions[record.PID] = record
+		records[record.PID] = record
 	}
 	inventory.wg.Wait()
-	leaders, _ := passiveSessions(inventory, func(p process) bool {
-		record, ok := sessions[p.pid]
+	leaders, _ := foregroundAgents(inventory, func(p process) bool {
+		record, ok := records[p.pid]
 		// A record older than this process belongs to an earlier use of the PID.
 		return ok && record.modified.Unix() >= p.started.Unix() && a.claudeProcess(p)
 	})
 	var agents []Agent
 	for tty, process := range leaders {
-		record, pane := sessions[process.pid], inventory.panes[tty]
+		record, pane := records[process.pid], inventory.panes[tty]
 		agents = append(agents, Agent{
 			Provider: "claude", Pane: pane.ID, PID: process.pid, Identity: process.identity(),
 			Activity: a.transcriptMTime(config, record.SessionID),
@@ -105,7 +107,7 @@ func (a *App) collectCodexAgents(ctx context.Context, inventory *discoveryInvent
 	}
 
 	base := filepath.Base(processName)
-	leaders, owners := passiveSessions(inventory, func(process process) bool {
+	leaders, owners := foregroundAgents(inventory, func(process process) bool {
 		return filepath.Base(process.command) == base
 	})
 	ttys := slices.Sorted(maps.Keys(leaders))
@@ -114,9 +116,9 @@ func (a *App) collectCodexAgents(ctx context.Context, inventory *discoveryInvent
 		if base == "" {
 			base = filepath.Join(a.Home, ".codex")
 		}
-		sessions := filepath.Clean(filepath.Join(base, "sessions")) + string(filepath.Separator)
+		rolloutDir := filepath.Clean(filepath.Join(base, "sessions")) + string(filepath.Separator)
 		name := filepath.Base(path)
-		return strings.HasPrefix(path, sessions) &&
+		return strings.HasPrefix(path, rolloutDir) &&
 			strings.HasPrefix(name, "rollout-") && filepath.Ext(name) == ".jsonl"
 	})
 
@@ -213,7 +215,7 @@ func (a *App) collectCursorAgents(ctx context.Context, inventory *discoveryInven
 	if len(installs) == 0 {
 		return nil
 	}
-	leaders, owners := passiveSessions(inventory, func(process process) bool {
+	leaders, owners := foregroundAgents(inventory, func(process process) bool {
 		for _, cursor := range installs {
 			if cursor.matches(process.command) {
 				return true
@@ -244,7 +246,7 @@ func (a *App) collectCursorAgents(ctx context.Context, inventory *discoveryInven
 }
 
 // cursorInstallRoot returns the directory holding every installed version, so
-// that sessions started before an upgrade still match.
+// that agents started before an upgrade still match.
 func cursorInstallRoot(binary string) string {
 	for dir := filepath.Dir(binary); dir != "/" && dir != "."; dir = filepath.Dir(dir) {
 		if filepath.Base(dir) == "cursor-agent" {

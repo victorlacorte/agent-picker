@@ -23,7 +23,7 @@ func processLine(p process) string {
 		p.started.UTC().Format("Mon Jan 2 15:04:05 2006"), p.command)
 }
 
-func TestForegroundSessionsAndWrapperOwnership(t *testing.T) {
+func TestForegroundAgentsAndWrapperOwnership(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		processes []process
@@ -42,13 +42,13 @@ func TestForegroundSessionsAndWrapperOwnership(t *testing.T) {
 			for _, p := range tc.processes {
 				inv.processes[p.pid] = p
 			}
-			leaders, owners := passiveSessions(inv, func(p process) bool { return p.command == "codex" })
+			leaders, owners := foregroundAgents(inv, func(p process) bool { return p.command == "codex" })
 			if leaders["ttys001"].pid != tc.leader || len(owners) != len(tc.owners) {
 				t.Fatalf("leaders=%#v owners=%#v", leaders, owners)
 			}
 			for _, pid := range tc.owners {
 				if owners[pid] != tc.leader {
-					t.Fatalf("PID %d lost session ownership: %#v", pid, owners)
+					t.Fatalf("PID %d lost agent ownership: %#v", pid, owners)
 				}
 			}
 		})

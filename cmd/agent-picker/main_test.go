@@ -98,7 +98,7 @@ func TestListBlackBoxWithProviderAliases(t *testing.T) {
 
 	claudeHome := filepath.Join(tmp, "claude home")
 	codexHome := filepath.Join(tmp, "codex home")
-	claudeSession := filepath.Join(claudeHome, "sessions", "session.json")
+	claudeRecord := filepath.Join(claudeHome, "sessions", "session.json")
 	transcript := filepath.Join(claudeHome, "projects", "project", "session-id.jsonl")
 	rollout := filepath.Join(codexHome, "sessions", "2026", "rollout-test.jsonl")
 	chat := filepath.Join(tmp, ".cursor", "chats", "hash", "chat-id", "store.db-wal")
@@ -110,10 +110,10 @@ func TestListBlackBoxWithProviderAliases(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := os.MkdirAll(filepath.Dir(claudeSession), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(claudeRecord), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(claudeSession, []byte(fmt.Sprintf(`{"pid":%d,"sessionId":"session-id","cwd":"/tmp/Claude Path","kind":"interactive"}`, claudePID)), 0o644); err != nil {
+	if err := os.WriteFile(claudeRecord, []byte(fmt.Sprintf(`{"pid":%d,"sessionId":"session-id","cwd":"/tmp/Claude Path","kind":"interactive"}`, claudePID)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	command := exec.Command(binary, "list", "--provider", "all")
@@ -179,7 +179,7 @@ func TestTerminateBlackBoxRechecksIdentityAndSignalsFixture(t *testing.T) {
 	args := []string{"terminate", "-provider", fields[2], "-pane", fields[0], "-pid", fields[1], "-identity", fields[7]}
 	stale := exec.Command(binary, args...)
 	stale.Env = append(append([]string{}, env...), "AGENT_PICKER_TEST_STARTED=Mon Jan 2 12:00:01 2006")
-	if output, err := stale.CombinedOutput(); err == nil || !strings.Contains(string(output), "session changed") {
+	if output, err := stale.CombinedOutput(); err == nil || !strings.Contains(string(output), "agent changed") {
 		t.Fatalf("stale identity: %v\n%s", err, output)
 	}
 	if err := agent.Process.Signal(syscall.Signal(0)); err != nil {

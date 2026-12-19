@@ -185,7 +185,7 @@ func TestProvidersAndAggregation(t *testing.T) {
 	t.Setenv("CURSOR_CONFIG_DIR", "")
 	t.Setenv("XDG_CONFIG_HOME", "")
 	waitFile := filepath.Join(claudeHome, "projects", "one", "wait-id.jsonl")
-	claudeSessions := map[string]string{
+	claudeRecords := map[string]string{
 		"wait.json":   `{"pid":100,"sessionId":"wait-id","cwd":"/tmp/Path With Spaces","kind":"interactive"}`,
 		"busy.json":   `{"pid":101,"sessionId":"busy-id","cwd":"` + home + `","kind":"interactive"}`,
 		"hidden.json": `{"pid":999,"sessionId":"hidden","cwd":"/tmp","kind":"interactive"}`,
@@ -204,7 +204,7 @@ func TestProvidersAndAggregation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for name, contents := range claudeSessions {
+	for name, contents := range claudeRecords {
 		file := filepath.Join(claudeHome, "sessions", name)
 		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 			t.Fatal(err)
@@ -384,7 +384,7 @@ func TestCodexBatchesLsofAndKeepsPartialOutput(t *testing.T) {
 	}
 }
 
-func TestCursorIdentifiesSessionLeaders(t *testing.T) {
+func TestCursorIdentifiesAgentLeaders(t *testing.T) {
 	home := t.TempDir()
 	configHome := filepath.Join(home, "Cursor Config")
 	t.Setenv("CURSOR_CONFIG_DIR", configHome)
@@ -430,7 +430,7 @@ func TestCursorIdentifiesSessionLeaders(t *testing.T) {
 	app := newTestApp(runner, &fakeClock{now: now}, home)
 	agents := app.Agents(t.Context(), "cursor")
 	if len(agents) != 3 {
-		t.Fatalf("got %d agents, want the three paned sessions: %#v", len(agents), agents)
+		t.Fatalf("got %d agents, want the three agents in panes: %#v", len(agents), agents)
 	}
 	assertAgent(t, agents, Agent{Provider: "cursor", Pane: "%2", PID: 400, Location: "cursor:1.1", Path: "/tmp/cursor", Activity: chatTime})
 	assertAgent(t, agents, Agent{Provider: "cursor", Pane: "%4", PID: 600, Location: "helper:1.1", Path: "/tmp/helper"})

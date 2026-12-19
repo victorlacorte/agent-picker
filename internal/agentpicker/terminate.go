@@ -51,7 +51,7 @@ func (a *App) terminateCommand(ctx context.Context, args []string) int {
 }
 
 func (a *App) terminate(ctx context.Context, provider, pane string, pid int, identity string) error {
-	changed := errors.New("session changed or is no longer foreground; reload the picker")
+	changed := errors.New("agent changed or is no longer in the foreground; reload the picker")
 	if pid <= 1 || identity == "" || providerLabel(provider) == "" {
 		return changed
 	}

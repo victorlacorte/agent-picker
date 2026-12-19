@@ -74,9 +74,11 @@ func parseProcesses(out string) map[int]process {
 	return processes
 }
 
-// Walk the entire ancestry inside the foreground job, including shell wrappers.
+// foregroundAgents finds the agent in the foreground job of each pane tty. It
+// returns the agent's root process per tty, and maps every process in the job
+// that descends from a root, shell wrappers included, to that root's PID.
 // Multiple independent matching roots in one job are ambiguous and omitted.
-func passiveSessions(inventory *discoveryInventory, matches func(process) bool) (map[string]process, map[int]int) {
+func foregroundAgents(inventory *discoveryInventory, matches func(process) bool) (map[string]process, map[int]int) {
 	matched := make(map[int]process)
 	for pid, p := range inventory.processes {
 		if _, ok := inventory.panes[p.tty]; ok && p.foreground() && matches(p) {
