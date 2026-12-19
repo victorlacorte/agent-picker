@@ -54,7 +54,7 @@ func (a *App) snapshot(ctx context.Context, provider string) (agentSnapshot, err
 }
 
 func (snapshot agentSnapshot) rows() string {
-	rows := FormatRows(snapshot.agents, snapshot.now)
+	rows := FormatRows(snapshot.agents, snapshot.now, false)
 	if len(rows) == 0 {
 		return ""
 	}
@@ -62,7 +62,7 @@ func (snapshot agentSnapshot) rows() string {
 }
 
 func (snapshot agentSnapshot) selectionRows() string {
-	rows := FormatRows(snapshot.agents, snapshot.now)
+	rows := FormatRows(snapshot.agents, snapshot.now, true)
 	for i, agent := range snapshot.agents {
 		rows[i] += "\t" + agent.Identity
 	}

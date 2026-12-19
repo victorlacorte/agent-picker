@@ -161,6 +161,76 @@ func TestClaudeRejectsStaleAndUnrelatedRecords(t *testing.T) {
 	}
 }
 
+func TestClaudeStatus(t *testing.T) {
+	updated := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	transcript := updated.Add(-time.Hour)
+	for _, tc := range []struct {
+		name, fields string
+		status       Status
+		activity     time.Time
+	}{
+		{"waiting", `"status":"waiting","statusUpdatedAt":1797681600000`, StatusWaiting, updated},
+		{"idle", `"status":"idle","statusUpdatedAt":1797681600000`, StatusIdle, updated},
+		{"busy", `"status":"busy","statusUpdatedAt":1797681600000`, StatusWorking, updated},
+		{"unrecognized", `"status":"compacting","statusUpdatedAt":1797681600000`, StatusUnknown, updated},
+		{"missing", ``, StatusUnknown, transcript},
+		{"null", `"status":null,"statusUpdatedAt":null`, StatusUnknown, transcript},
+		{"wrong types", `"status":3,"statusUpdatedAt":"soon"`, StatusUnknown, transcript},
+		{"zero time", `"status":"idle","statusUpdatedAt":0`, StatusIdle, transcript},
+		{"fractional time", `"status":"idle","statusUpdatedAt":1.5`, StatusIdle, transcript},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("CLAUDE_CONFIG_DIR", home)
+			fields := `"pid":100,"kind":"interactive","sessionId":"test","cwd":"/project"`
+			if tc.fields != "" {
+				fields += "," + tc.fields
+			}
+			record := filepath.Join(home, "sessions", "100.json")
+			transcriptFile := filepath.Join(home, "projects", "project", "test.jsonl")
+			for file, contents := range map[string]string{record: "{" + fields + "}", transcriptFile: "{}\n"} {
+				if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(file, []byte(contents), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.Chtimes(transcriptFile, transcript, transcript); err != nil {
+				t.Fatal(err)
+			}
+			app := newTestApp(&fakeRunner{argv: map[int][]string{100: {"claude"}}}, &fakeClock{}, home)
+			inv := &discoveryInventory{processes: map[int]process{100: foregroundProcess(100, 1, "claude")}, panes: map[string]pane{"ttys001": {ID: "%1"}}}
+			got := mustCollect(t, app.collectClaudeAgents, inv)
+			if len(got) != 1 || got[0].Status != tc.status || !got[0].Activity.Equal(tc.activity) {
+				t.Fatalf("agents=%#v, want status %v and activity %v", got, tc.status, tc.activity)
+			}
+		})
+	}
+}
+
+func TestSortByStatusThenRecency(t *testing.T) {
+	now := time.Unix(10_000, 0)
+	minutesAgo := func(m int) time.Time { return now.Add(-time.Duration(m) * time.Minute) }
+	agents := []Agent{
+		{Pane: "%1", Status: StatusWorking, Activity: minutesAgo(0)},
+		{Pane: "%2", Status: StatusUnknown},
+		{Pane: "%3", Status: StatusUnknown, Activity: minutesAgo(9)},
+		{Pane: "%4", Status: StatusIdle, Activity: minutesAgo(5)},
+		{Pane: "%5", Status: StatusWaiting, Activity: minutesAgo(30)},
+		{Pane: "%6", Status: StatusIdle, Activity: minutesAgo(1)},
+		{Pane: "%7", Status: StatusWaiting, Activity: minutesAgo(2)},
+	}
+	SortAgents(agents, now)
+	var got []string
+	for _, agent := range agents {
+		got = append(got, agent.Pane)
+	}
+	if want := []string{"%7", "%5", "%6", "%4", "%3", "%2", "%1"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("order=%v, want %v", got, want)
+	}
+}
+
 func TestCursorLauncherDiscovery(t *testing.T) {
 	for _, tc := range []struct {
 		name, available, configured string
@@ -328,6 +398,7 @@ func TestCursorActivityAcceptsOnlyDatabaseWrites(t *testing.T) {
 	}
 }
 
+// The picker rows color the status, and add the identity.
 func TestListIdentitiesPreservesDefaultColumns(t *testing.T) {
 	r := &fakeRunner{available: map[string]bool{"codex": true}}
 	r.handle = func(c Command) (string, error) {
@@ -349,12 +420,18 @@ func TestListIdentitiesPreservesDefaultColumns(t *testing.T) {
 			t.Fatalf("exit=%d", code)
 		}
 		fields := strings.Split(strings.TrimSuffix(output.String(), "\n"), "\t")
-		if len(fields) != 7+i {
+		if len(fields) != 8+i {
 			t.Fatalf("fields=%#v", fields)
 		}
 		if i == 0 {
 			previous = fields
-		} else if !reflect.DeepEqual(previous, fields[:7]) || len(fields[7]) != 64 {
+			continue
+		}
+		if fields[3] != "\x1b[90munknown\x1b[0m" || previous[3] != "unknown" {
+			t.Fatalf("status not colored only for the picker: %q, %q", previous[3], fields[3])
+		}
+		fields[3] = previous[3]
+		if !reflect.DeepEqual(previous, fields[:8]) || len(fields[8]) != 64 {
 			t.Fatalf("identity output changed existing columns: %#v", fields)
 		}
 	}

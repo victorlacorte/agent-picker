@@ -206,7 +206,7 @@ func TestListBlackBoxWithProviderAliases(t *testing.T) {
 	}
 	rows := string(output)
 	for _, want := range []string{
-		"\tclaude\t", "\tcodex \t", "\tcursor\t   0m\t",
+		"\tclaude\tunknown\t", "\tcodex \tunknown\t", "\tcursor\tunknown\t   0m\t",
 		"/tmp/Claude Path", "/tmp/Codex Path", "/tmp/Cursor Path",
 	} {
 		if !strings.Contains(rows, want) {
@@ -245,10 +245,10 @@ func TestTerminateBlackBoxRechecksIdentityAndSignalsFixture(t *testing.T) {
 		t.Fatalf("list: %v\n%s", err, output)
 	}
 	fields := strings.Split(strings.TrimSuffix(string(output), "\n"), "\t")
-	if len(fields) != 8 {
+	if len(fields) != 9 {
 		t.Fatalf("unexpected row: %q", output)
 	}
-	args := []string{"terminate", "-provider", fields[2], "-pane", fields[0], "-pid", fields[1], "-identity", fields[7]}
+	args := []string{"terminate", "-provider", fields[2], "-pane", fields[0], "-pid", fields[1], "-identity", fields[8]}
 	stale := exec.Command(binary, args...)
 	stale.Env = append(append([]string{}, env...), "AGENT_PICKER_TEST_STARTED=Mon Jan 2 12:00:01 2006")
 	if output, err := stale.CombinedOutput(); err == nil || !strings.Contains(string(output), "agent changed") {

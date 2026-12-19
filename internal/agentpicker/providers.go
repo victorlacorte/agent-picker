@@ -43,13 +43,42 @@ func (inventory *discoveryInventory) wait() error {
 }
 
 // claudeRecord is one of the files Claude Code keeps in its sessions directory
-// for each running process.
+// for each running process. The format is internal to Claude Code, so the
+// status fields are read leniently: if they are missing or malformed, the
+// status is unknown and the age comes from the transcript.
 type claudeRecord struct {
-	PID       int    `json:"pid"`
-	SessionID string `json:"sessionId"`
-	CWD       string `json:"cwd"`
-	Kind      string `json:"kind"`
-	modified  time.Time
+	PID             int             `json:"pid"`
+	SessionID       string          `json:"sessionId"`
+	CWD             string          `json:"cwd"`
+	Kind            string          `json:"kind"`
+	Status          json.RawMessage `json:"status"`
+	StatusUpdatedAt json.RawMessage `json:"statusUpdatedAt"`
+	modified        time.Time
+}
+
+func (record claudeRecord) status() Status {
+	var status string
+	if json.Unmarshal(record.Status, &status) != nil {
+		return StatusUnknown
+	}
+	switch status {
+	case "waiting":
+		return StatusWaiting
+	case "idle":
+		return StatusIdle
+	case "busy":
+		return StatusWorking
+	}
+	return StatusUnknown
+}
+
+// statusUpdated returns when the status last changed, or the zero time.
+func (record claudeRecord) statusUpdated() time.Time {
+	var milliseconds int64
+	if json.Unmarshal(record.StatusUpdatedAt, &milliseconds) != nil || milliseconds <= 0 {
+		return time.Time{}
+	}
+	return time.UnixMilli(milliseconds)
 }
 
 // The Claude adapter retains behavior adapted from
@@ -93,9 +122,13 @@ func (a *App) collectClaudeAgents(ctx context.Context, inventory *discoveryInven
 	var agents []Agent
 	for tty, process := range leaders {
 		record, pane := records[process.pid], inventory.panes[tty]
+		activity := record.statusUpdated()
+		if activity.IsZero() {
+			activity = a.transcriptMTime(config, record.SessionID)
+		}
 		agents = append(agents, Agent{
 			Provider: "claude", Pane: pane.ID, PID: process.pid, Identity: process.identity(),
-			Activity: a.transcriptMTime(config, record.SessionID),
+			Status: record.status(), Activity: activity,
 			Location: pane.Location, Path: shortenHome(record.CWD, a.Home),
 		})
 	}

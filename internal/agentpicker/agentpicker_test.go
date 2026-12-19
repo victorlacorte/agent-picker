@@ -186,8 +186,8 @@ func TestProvidersAndAggregation(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", "")
 	waitFile := filepath.Join(claudeHome, "projects", "one", "wait-id.jsonl")
 	claudeRecords := map[string]string{
-		"wait.json":   `{"pid":100,"sessionId":"wait-id","cwd":"/tmp/Path With Spaces","kind":"interactive"}`,
-		"busy.json":   `{"pid":101,"sessionId":"busy-id","cwd":"` + home + `","kind":"interactive"}`,
+		"wait.json":   `{"pid":100,"sessionId":"wait-id","cwd":"/tmp/Path With Spaces","kind":"interactive","status":"waiting"}`,
+		"busy.json":   `{"pid":101,"sessionId":"busy-id","cwd":"` + home + `","kind":"interactive","status":"busy","statusUpdatedAt":1783943700000}`,
 		"hidden.json": `{"pid":999,"sessionId":"hidden","cwd":"/tmp","kind":"interactive"}`,
 		"worker.json": `{"pid":998,"sessionId":"worker","cwd":"/tmp","kind":"background"}`,
 	}
@@ -277,16 +277,21 @@ func TestProvidersAndAggregation(t *testing.T) {
 	if len(agents) != 5 {
 		t.Fatalf("got %d agents: %#v", len(agents), agents)
 	}
-	if agents[0].Provider != "claude" || agents[0].Activity.Unix() != waitTime.Unix() {
-		t.Fatalf("most recently active Claude agent not ranked first: %#v", agents[0])
+	if agents[0].Provider != "claude" || agents[0].Status != StatusWaiting || agents[0].Activity.Unix() != waitTime.Unix() {
+		t.Fatalf("waiting Claude agent not ranked first: %#v", agents[0])
 	}
-	assertAgent(t, agents, Agent{Provider: "claude", Pane: "%2", PID: 101, Location: "claude-two:1.1", Path: "~"})
+	if last := agents[len(agents)-1]; last.Status != StatusWorking {
+		t.Fatalf("working Claude agent not ranked last: %#v", last)
+	}
+	// Without statusUpdatedAt, the age comes from the transcript.
+	assertAgent(t, agents, Agent{Provider: "claude", Pane: "%1", PID: 100, Status: StatusWaiting, Location: "work:1.1", Path: "/tmp/Path With Spaces", Activity: waitTime})
+	assertAgent(t, agents, Agent{Provider: "claude", Pane: "%2", PID: 101, Status: StatusWorking, Location: "claude-two:1.1", Path: "~", Activity: now.Add(-5 * time.Minute)})
 	assertAgent(t, agents, Agent{Provider: "codex", Pane: "%3", PID: 200, Location: "codex-three:1.1", Path: "~/Project With Spaces", Activity: newTime})
 	assertAgent(t, agents, Agent{Provider: "codex", Pane: "%4", PID: 202, Location: "work:2.1", Path: "/tmp/loose path"})
 	assertAgent(t, agents, Agent{Provider: "cursor", Pane: "%5", PID: 300, Location: "cursor-five:1.1", Path: "/tmp/cursor path", Activity: freshChat})
 	rows := mustRows(t, app, "all")
-	if !strings.Contains(rows, "\tclaude\t   1m\t") || !strings.Contains(rows, "\tcodex \t   2m\t") ||
-		!strings.Contains(rows, "\tcursor\t   4m\t") {
+	if !strings.Contains(rows, "\tclaude\twaiting\t   1m\t") || !strings.Contains(rows, "\tclaude\tworking\t   5m\t") ||
+		!strings.Contains(rows, "\tcodex \tunknown\t   2m\t") || !strings.Contains(rows, "\tcursor\tunknown\t   4m\t") {
 		t.Fatalf("unexpected formatted rows:\n%s", rows)
 	}
 }
@@ -609,26 +614,30 @@ func TestSplitShellWords(t *testing.T) {
 func TestExactRowFormattingAndSorting(t *testing.T) {
 	now := time.Unix(1_000, 0)
 	agents := []Agent{
-		{Provider: "claude", Pane: "%3", PID: 3, Location: "work:2.1", Path: "/tmp/three", Activity: time.Unix(820, 0)},
+		{Provider: "claude", Pane: "%3", PID: 3, Status: StatusIdle, Location: "work:2.1", Path: "/tmp/three", Activity: time.Unix(820, 0)},
 		{Provider: "codex", Pane: "%2", PID: 2, Location: "codex-two:1.1", Path: "/tmp/two"},
-		{Provider: "claude", Pane: "%1", PID: 1, Location: "work:1.1", Path: "/tmp/one", Activity: time.Unix(940, 0)},
+		{Provider: "claude", Pane: "%1", PID: 1, Status: StatusIdle, Location: "work:1.1", Path: "/tmp/one", Activity: time.Unix(940, 0)},
 	}
 	SortAgents(agents, now)
-	rows := FormatRows(agents, now)
+	rows := FormatRows(agents, now, false)
 	want := []string{
-		"%1\t1\tclaude\t   1m\twork:1.1     \t/tmp/one  \t1",
-		"%3\t3\tclaude\t   3m\twork:2.1     \t/tmp/three\t3",
-		"%2\t2\tcodex \t    -\tcodex-two:1.1\t/tmp/two  \t0",
+		"%1\t1\tclaude\tidle   \t   1m\twork:1.1     \t/tmp/one  \t1",
+		"%3\t3\tclaude\tidle   \t   3m\twork:2.1     \t/tmp/three\t3",
+		"%2\t2\tcodex \tunknown\t    -\tcodex-two:1.1\t/tmp/two  \t0",
 	}
 	if !reflect.DeepEqual(rows, want) {
 		t.Fatalf("rows mismatch\n got: %#v\nwant: %#v", rows, want)
 	}
+	colored := FormatRows(agents, now, true)
+	if wantColored := "%1\t1\tclaude\t\x1b[32midle\x1b[0m   \t   1m\twork:1.1     \t/tmp/one  \t1"; colored[0] != wantColored {
+		t.Fatalf("colored row mismatch\n got: %q\nwant: %q", colored[0], wantColored)
+	}
 	for _, row := range rows {
 		fields := strings.Split(row, "\t")
-		if len(fields) != 7 {
-			t.Fatalf("row has %d TSV fields, want 7: %q", len(fields), row)
+		if len(fields) != 8 {
+			t.Fatalf("row has %d TSV fields, want 8: %q", len(fields), row)
 		}
-		starts := terminalFieldStarts(fields[4:])
+		starts := terminalFieldStarts(fields[5:])
 		if starts[1] != 16 || starts[2] != 32 {
 			t.Fatalf("unaligned presentation columns in %q: path=%d age=%d", row, starts[1], starts[2])
 		}
@@ -796,8 +805,8 @@ func TestSelectionNavigationAndCancellation(t *testing.T) {
 		sessionName string
 	}{
 		{name: "cancel", notWant: "switch-client"},
-		{name: "without parent", selected: "%5\t202\tcodex \t    -\twork:3.1\t/tmp\t0\n", sessionName: "work", want: []string{"switch-client -t work", "select-window -t %5", "select-pane -t %5"}},
-		{name: "prefixed session", selected: "%4\t200\tcodex \t    -\tcodex-four:1.1\t/tmp\t0\n", parent: "outer-client", sessionName: "codex-four", want: []string{"switch-client -c outer-client -t codex-four", "select-window -t %4", "select-pane -t %4"}, notWant: "attach-session"},
+		{name: "without parent", selected: "%5\t202\tcodex \tunknown\t    -\twork:3.1\t/tmp\t0\n", sessionName: "work", want: []string{"switch-client -t work", "select-window -t %5", "select-pane -t %5"}},
+		{name: "prefixed session", selected: "%4\t200\tcodex \tunknown\t    -\tcodex-four:1.1\t/tmp\t0\n", parent: "outer-client", sessionName: "codex-four", want: []string{"switch-client -c outer-client -t codex-four", "select-window -t %4", "select-pane -t %4"}, notWant: "attach-session"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -807,7 +816,7 @@ func TestSelectionNavigationAndCancellation(t *testing.T) {
 				joined := strings.Join(command.Args, " ")
 				switch {
 				case command.Name == "fzf":
-					if !strings.Contains(joined, "terminate -provider {3} -pane {1} -pid {2} -identity {8}") || !strings.Contains(joined, "list -provider") {
+					if !strings.Contains(joined, "terminate -provider {3} -pane {1} -pid {2} -identity {9}") || !strings.Contains(joined, "list -provider") {
 						t.Fatalf("termination/reload binding missing: %s", joined)
 					}
 					return tt.selected, nil
@@ -947,7 +956,7 @@ func TestSelectionReceivesAlignedTSVRows(t *testing.T) {
 			return "/dev/ttys001\t%5\twork\twork:1.1\t/tmp/x\n" +
 				"/dev/ttys002\t%6\tcodex-long\tcodex-long:1.1\t/tmp/a much longer path\n", nil
 		case command.Name == "fzf":
-			if !strings.Contains(joined, "terminate -provider {3} -pane {1} -pid {2} -identity {8}") {
+			if !strings.Contains(joined, "terminate -provider {3} -pane {1} -pid {2} -identity {9}") {
 				t.Fatalf("kill binding no longer targets the PID field: %s", joined)
 			}
 			input, err := io.ReadAll(command.Input)
@@ -961,14 +970,14 @@ func TestSelectionReceivesAlignedTSVRows(t *testing.T) {
 			}
 			for i, line := range lines {
 				fields := strings.Split(line, "\t")
-				if len(fields) != 8 {
+				if len(fields) != 9 {
 					t.Fatalf("fzf row %d has %d TSV fields: %q", i, len(fields), line)
 				}
 				wantPane, wantPID := []string{"%5", "%6"}[i], []string{"200", "201"}[i]
-				if fields[0] != wantPane || fields[1] != wantPID || fields[6] != "0" {
-					t.Fatalf("navigation/kill/age fields changed in row %d: %#v", i, fields)
+				if fields[0] != wantPane || fields[1] != wantPID || fields[3] != "\x1b[90munknown\x1b[0m" || fields[7] != "0" {
+					t.Fatalf("navigation/kill/status/age fields changed in row %d: %#v", i, fields)
 				}
-				if len(fields[4]) != len("codex-long:1.1") || len(fields[5]) != len("/tmp/a much longer path") {
+				if len(fields[5]) != len("codex-long:1.1") || len(fields[6]) != len("/tmp/a much longer path") {
 					t.Fatalf("presentation fields are not padded to common widths: %#v", fields)
 				}
 			}

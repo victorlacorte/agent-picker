@@ -41,10 +41,10 @@ func (a *App) fzfArgs(ctx context.Context, provider string) ([]string, error) {
 		header = label + " agents: enter jump, ctrl-x terminate"
 	}
 	args := []string{
-		"--delimiter=\\t", "--with-nth=1,3,4,5,6", "--reverse", "--cycle",
+		"--delimiter=\\t", "--with-nth=1,3,4,5,6,7", "--ansi", "--reverse", "--cycle",
 		"--header=" + header,
 		"--preview=tmux capture-pane -ept {1}", "--preview-window=up,70%,follow",
-		`--bind=ctrl-x:execute-silent("$AGENT_PICKER" terminate -provider {3} -pane {1} -pid {2} -identity {8})+reload(sleep 0.3; "$AGENT_PICKER" list -provider "$AGENT_PICKER_PROVIDER" -identities)`,
+		`--bind=ctrl-x:execute-silent("$AGENT_PICKER" terminate -provider {3} -pane {1} -pid {2} -identity {9})+reload(sleep 0.3; "$AGENT_PICKER" list -provider "$AGENT_PICKER_PROVIDER" -identities)`,
 	}
 	return append(args, extra...), nil
 }
