@@ -13,15 +13,13 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	if os.Getenv("AGENT_PICKER_TEST_HELPER") == "1" {
-		runHelper(filepath.Base(os.Args[0]), os.Args[1:])
-		os.Exit(0)
-	}
 	os.Exit(runTests(m))
 }
 
-// pickerBinary is built once per test run, since every black-box test needs it.
-var pickerBinary string
+// Both binaries are built once per test run. The fake is built without the
+// race detector even under go test -race: it is a fixture, and a
+// race-instrumented process takes about a second to start on macOS.
+var pickerBinary, fakeBinary string
 
 func runTests(m *testing.M) int {
 	dir, err := os.MkdirTemp("", "agent-picker-test-")
@@ -31,63 +29,14 @@ func runTests(m *testing.M) int {
 	}
 	defer os.RemoveAll(dir)
 	pickerBinary = filepath.Join(dir, "agent-picker")
-	if output, err := exec.Command("go", "build", "-o", pickerBinary, ".").CombinedOutput(); err != nil {
-		fmt.Fprintf(os.Stderr, "build agent-picker: %v\n%s", err, output)
-		return 1
+	fakeBinary = filepath.Join(dir, "fake")
+	for binary, pkg := range map[string]string{pickerBinary: ".", fakeBinary: "./internal/fake"} {
+		if output, err := exec.Command("go", "build", "-o", binary, pkg).CombinedOutput(); err != nil {
+			fmt.Fprintf(os.Stderr, "build %s: %v\n%s", pkg, err, output)
+			return 1
+		}
 	}
 	return m.Run()
-}
-
-func runHelper(name string, args []string) {
-	if log := os.Getenv("AGENT_PICKER_TEST_LOG"); log != "" {
-		file, _ := os.OpenFile(log, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-		if file != nil {
-			_, _ = file.WriteString(strings.Join(args, " ") + "\n")
-			_ = file.Close()
-		}
-	}
-	joined := strings.Join(args, " ")
-	switch name {
-	case "tmux":
-		switch joined {
-		case "show-option -gqv @agent_popup_width":
-			_, _ = os.Stdout.WriteString("77%")
-		case "show-option -gqv @agent_popup_height":
-			_, _ = os.Stdout.WriteString("66%")
-		default:
-			if len(args) > 0 && args[0] == "list-panes" {
-				_, _ = os.Stdout.WriteString(os.Getenv("AGENT_PICKER_TEST_PANES"))
-			}
-		}
-	case "ps":
-		if strings.Contains(joined, "ppid=") {
-			started := os.Getenv("AGENT_PICKER_TEST_STARTED")
-			if started == "" {
-				started = "Mon Jan 2 12:00:00 2006"
-			}
-			for _, item := range []struct{ key, tty, command string }{
-				{"CLAUDE", "ttys001", "claude"}, {"CODEX", "ttys002", "codex"},
-				{"CURSOR", "ttys003", os.Getenv("AGENT_PICKER_TEST_CURSOR_PROCESS")},
-			} {
-				pid := os.Getenv("AGENT_PICKER_TEST_" + item.key + "_PID")
-				if pid != "" {
-					fmt.Printf("%s 1 %s %s %s S %s %s\n", pid, pid, pid, item.tty, started, item.command)
-				}
-			}
-		}
-	case "lsof":
-		_, _ = os.Stdout.WriteString(os.Getenv("AGENT_PICKER_TEST_LSOF"))
-	case "jq":
-		_, _ = os.Stderr.WriteString("jq must not be called\n")
-		os.Exit(9)
-	case "claude", "codex", "cursor-agent":
-		if os.Getenv("AGENT_PICKER_TEST_AGENT") == "1" {
-			time.Sleep(time.Hour)
-		}
-		return
-	case "fzf":
-		return
-	}
 }
 
 func TestPopupBlackBoxWithExplicitCommand(t *testing.T) {
@@ -98,7 +47,7 @@ func TestPopupBlackBoxWithExplicitCommand(t *testing.T) {
 	command := exec.Command(binary, "popup", "blackbox")
 	command.Env = append(os.Environ(),
 		"PATH="+tmp+string(os.PathListSeparator)+os.Getenv("PATH"),
-		"AGENT_PICKER_TEST_HELPER=1", "AGENT_PICKER_TEST_LOG="+log,
+		"AGENT_PICKER_TEST_LOG="+log,
 		"AGENT_PICKER_TEST_PANES=/dev/ttys002\t%2\tcodex-two\tcodex-two:1.1\t/tmp/Codex Path\n",
 	)
 	if output, err := command.CombinedOutput(); err != nil {
@@ -129,7 +78,7 @@ func TestListBlackBoxWithProviderAliases(t *testing.T) {
 	if err := os.MkdirAll(cursorVersion, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	contents, err := os.ReadFile(os.Args[0])
+	contents, err := os.ReadFile(fakeBinary)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +121,6 @@ func TestListBlackBoxWithProviderAliases(t *testing.T) {
 		"PATH="+tmp+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"HOME="+tmp, "CLAUDE_CONFIG_DIR="+claudeHome, "CODEX_HOME="+codexHome,
 		"CURSOR_CONFIG_DIR="+filepath.Join(tmp, ".cursor"),
-		"AGENT_PICKER_TEST_HELPER=1",
 		"AGENT_PICKER_TEST_PANES=/dev/ttys001\t%1\twork\twork:1.1\t/tmp/Claude Path\n/dev/ttys002\t%2\tcodex-two\tcodex-two:1.1\t/tmp/Codex Path\n/dev/ttys003\t%3\tcursor-three\tcursor-three:1.1\t/tmp/Cursor Path\n",
 		fmt.Sprintf("AGENT_PICKER_TEST_LSOF=p%d\nn%s\np%d\nn%s\n", codexPID, rollout, cursorPID, chat),
 		fmt.Sprintf("AGENT_PICKER_TEST_CLAUDE_PID=%d", claudePID),
@@ -202,7 +150,7 @@ func startAgentHelper(t *testing.T, executable string) int {
 func startAgentProcess(t *testing.T, executable string) *exec.Cmd {
 	t.Helper()
 	cmd := exec.Command(executable)
-	cmd.Env = append(os.Environ(), "AGENT_PICKER_TEST_HELPER=1", "AGENT_PICKER_TEST_AGENT=1")
+	cmd.Env = append(os.Environ(), "AGENT_PICKER_TEST_AGENT=1")
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +163,7 @@ func TestTerminateBlackBoxRechecksIdentityAndSignalsFixture(t *testing.T) {
 	binary := pickerBinary
 	aliasTools(t, tmp, "tmux", "ps", "lsof", "codex")
 	agent := startAgentProcess(t, filepath.Join(tmp, "codex"))
-	env := append(os.Environ(), "PATH="+tmp+string(os.PathListSeparator)+os.Getenv("PATH"), "AGENT_PICKER_TEST_HELPER=1",
+	env := append(os.Environ(), "PATH="+tmp+string(os.PathListSeparator)+os.Getenv("PATH"),
 		fmt.Sprintf("AGENT_PICKER_TEST_CODEX_PID=%d", agent.Process.Pid),
 		"AGENT_PICKER_TEST_PANES=/dev/ttys002\t%2\twork\twork:1.0\t/project\n")
 	list := exec.Command(binary, "list", "-provider", "codex", "-identities")
@@ -258,7 +206,7 @@ func TestTerminateBlackBoxRechecksIdentityAndSignalsFixture(t *testing.T) {
 func aliasTools(t *testing.T, directory string, names ...string) {
 	t.Helper()
 	for _, name := range names {
-		if err := os.Symlink(os.Args[0], filepath.Join(directory, name)); err != nil {
+		if err := os.Symlink(fakeBinary, filepath.Join(directory, name)); err != nil {
 			t.Fatal(err)
 		}
 	}
