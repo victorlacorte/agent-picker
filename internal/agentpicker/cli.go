@@ -42,10 +42,10 @@ func (a *App) Main(ctx context.Context, args []string) int {
 	provider := flags.String("provider", "all", "provider to show ("+providerUsage+")")
 	flags.Usage = func() { a.printCommandUsage(command, flags) }
 	if err := flags.Parse(args[1:]); err != nil {
+		// flag has already printed the error and the usage.
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
-		flags.Usage()
 		return exitUsage
 	}
 	if !validProvider(*provider) {

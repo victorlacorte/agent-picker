@@ -810,6 +810,7 @@ func TestCLIMalformedInput(t *testing.T) {
 		{name: "removed identities flag", args: []string{"list", "-identities"}, want: "flag provided but not defined"},
 		{name: "rows positional", args: []string{"rows", "client"}, want: "unexpected argument"},
 		{name: "removed legacy flag", args: []string{"select", "--legacy-claude"}, want: "flag provided but not defined"},
+		{name: "unknown terminate flag", args: []string{"terminate", "-bogus"}, want: "flag provided but not defined"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -820,8 +821,8 @@ func TestCLIMalformedInput(t *testing.T) {
 			if code := app.Main(t.Context(), tt.args); code != 2 {
 				t.Fatalf("exit code %d, want 2; stderr:\n%s", code, stderr)
 			}
-			if !strings.Contains(stderr.String(), tt.want) || !strings.Contains(stderr.String(), "Usage") {
-				t.Fatalf("stderr missing %q or usage:\n%s", tt.want, stderr)
+			if !strings.Contains(stderr.String(), tt.want) || strings.Count(stderr.String(), "Usage") != 1 {
+				t.Fatalf("stderr missing %q or usage once:\n%s", tt.want, stderr)
 			}
 			if commands := runner.Commands(); len(commands) != 0 {
 				t.Fatalf("malformed input executed commands:\n%s", commandLines(commands))
