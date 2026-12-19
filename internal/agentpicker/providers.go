@@ -129,7 +129,7 @@ func (a *App) collectClaudeAgents(ctx context.Context, inventory *discoveryInven
 		agents = append(agents, Agent{
 			Provider: "claude", Pane: pane.ID, PID: process.pid, Identity: process.identity(),
 			Status: record.status(), Activity: activity,
-			Location: pane.Location, Path: shortenHome(record.CWD, a.Home),
+			Location: pane.Location, Path: record.CWD,
 		})
 	}
 	return agents, nil
@@ -185,7 +185,7 @@ func (a *App) collectCodexAgents(ctx context.Context, inventory *discoveryInvent
 		agents = append(agents, Agent{
 			Provider: "codex", Pane: pane.ID, PID: process.pid, Identity: process.identity(),
 			Activity: activity[process.pid],
-			Location: pane.Location, Path: shortenHome(pane.Path, a.Home),
+			Location: pane.Location, Path: pane.Path,
 		})
 	}
 	return agents, nil
@@ -298,7 +298,7 @@ func (a *App) collectCursorAgents(ctx context.Context, inventory *discoveryInven
 		agents = append(agents, Agent{
 			Provider: "cursor", Pane: pane.ID, PID: process.pid, Identity: process.identity(),
 			Activity: activity[process.pid],
-			Location: pane.Location, Path: shortenHome(pane.Path, a.Home),
+			Location: pane.Location, Path: pane.Path,
 		})
 	}
 	return agents, nil

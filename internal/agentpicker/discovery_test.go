@@ -398,8 +398,7 @@ func TestCursorActivityAcceptsOnlyDatabaseWrites(t *testing.T) {
 	}
 }
 
-// The picker rows color the status, and add the identity.
-func TestListIdentitiesPreservesDefaultColumns(t *testing.T) {
+func TestListAndPickerRowsDescribeTheSameAgent(t *testing.T) {
 	r := &fakeRunner{available: map[string]bool{"codex": true}}
 	r.handle = func(c Command) (string, error) {
 		if c.Name == "ps" {
@@ -412,28 +411,21 @@ func TestListIdentitiesPreservesDefaultColumns(t *testing.T) {
 	}
 	app := newTestApp(r, &fakeClock{}, t.TempDir())
 	app.Stderr = &strings.Builder{}
-	var previous []string
-	for i, args := range [][]string{{"list", "-provider", "codex"}, {"list", "-provider", "codex", "-identities"}} {
+	var rows [][]string
+	for _, command := range []string{"list", "rows"} {
 		output := &strings.Builder{}
 		app.Stdout = output
-		if code := app.Main(t.Context(), args); code != 0 {
-			t.Fatalf("exit=%d", code)
+		if code := app.Main(t.Context(), []string{command, "-provider", "codex"}); code != 0 {
+			t.Fatalf("%s: exit=%d", command, code)
 		}
-		fields := strings.Split(strings.TrimSuffix(output.String(), "\n"), "\t")
-		if len(fields) != 8+i {
-			t.Fatalf("fields=%#v", fields)
-		}
-		if i == 0 {
-			previous = fields
-			continue
-		}
-		if fields[3] != "\x1b[90munknown\x1b[0m" || previous[3] != "unknown" {
-			t.Fatalf("status not colored only for the picker: %q, %q", previous[3], fields[3])
-		}
-		fields[3] = previous[3]
-		if !reflect.DeepEqual(previous, fields[:8]) || len(fields[8]) != 64 {
-			t.Fatalf("identity output changed existing columns: %#v", fields)
-		}
+		rows = append(rows, strings.Split(strings.TrimSuffix(output.String(), "\n"), "\t"))
+	}
+	list, picker := rows[0], rows[1]
+	if want := []string{"%1", "100", "codex", "unknown", "", "work:1.0", "/project"}; !reflect.DeepEqual(list, want) {
+		t.Fatalf("list=%#v, want %#v", list, want)
+	}
+	if len(picker) != 10 || !reflect.DeepEqual(picker[:3], list[:3]) || len(picker[3]) != 64 {
+		t.Fatalf("picker=%#v", picker)
 	}
 }
 

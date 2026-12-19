@@ -3,8 +3,7 @@ package agentpicker
 import (
 	"context"
 	"errors"
-	"fmt"
-	"strings"
+	"io"
 	"sync"
 	"time"
 )
@@ -53,25 +52,6 @@ func (a *App) snapshot(ctx context.Context, provider string) (agentSnapshot, err
 	return agentSnapshot{agents: agents, now: now}, nil
 }
 
-func (snapshot agentSnapshot) rows() string {
-	rows := FormatRows(snapshot.agents, snapshot.now, false)
-	if len(rows) == 0 {
-		return ""
-	}
-	return strings.Join(rows, "\n") + "\n"
-}
-
-func (snapshot agentSnapshot) selectionRows() string {
-	rows := FormatRows(snapshot.agents, snapshot.now, true)
-	for i, agent := range snapshot.agents {
-		rows[i] += "\t" + agent.Identity
-	}
-	if len(rows) == 0 {
-		return ""
-	}
-	return strings.Join(rows, "\n") + "\n"
-}
-
 func (a *App) Agents(ctx context.Context, provider string) ([]Agent, error) {
 	snapshot, err := a.snapshot(ctx, provider)
 	return snapshot.agents, err
@@ -113,18 +93,24 @@ func (a *App) collectAgents(ctx context.Context, provider string) ([]Agent, erro
 	return agents, nil
 }
 
-func (a *App) Rows(ctx context.Context, provider string) (string, error) {
-	snapshot, err := a.snapshot(ctx, provider)
-	return snapshot.rows(), err
-}
-
-// List writes nothing when there are no agents, and fails if it cannot tell.
+// List writes the agents in the public list format. It writes nothing when
+// there are no agents, and fails if it cannot tell.
 func (a *App) List(ctx context.Context, provider string) error {
-	rows, err := a.Rows(ctx, provider)
+	agents, err := a.Agents(ctx, provider)
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprint(a.Stdout, rows)
+	_, err = io.WriteString(a.Stdout, listRows(agents))
+	return err
+}
+
+// PickerRows writes the agents in the picker format, for fzf to reload.
+func (a *App) PickerRows(ctx context.Context, provider string) error {
+	snapshot, err := a.snapshot(ctx, provider)
+	if err != nil {
+		return err
+	}
+	_, err = io.WriteString(a.Stdout, pickerRows(snapshot.agents, snapshot.now, a.Home))
 	return err
 }
 

@@ -30,7 +30,7 @@ func (a *App) Main(ctx context.Context, args []string) int {
 	if command == "terminate" {
 		return a.terminateCommand(ctx, args[1:])
 	}
-	if command != "popup" && command != "select" && command != "list" {
+	if command != "popup" && command != "select" && command != "list" && command != "rows" {
 		fmt.Fprintf(a.Stderr, "agent-picker: unknown command %q\n", command)
 		a.printUsage()
 		return exitUsage
@@ -39,10 +39,6 @@ func (a *App) Main(ctx context.Context, args []string) int {
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	flags.SetOutput(a.Stderr)
 	provider := flags.String("provider", "all", "provider to show ("+providerUsage+")")
-	var identities bool
-	if command == "list" {
-		flags.BoolVar(&identities, "identities", false, "include process identities for picker actions")
-	}
 	flags.Usage = func() { a.printCommandUsage(command, flags) }
 	if err := flags.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -77,13 +73,21 @@ func (a *App) Main(ctx context.Context, args []string) int {
 			return exitUsage
 		}
 		return a.selectCommand(ctx, *provider)
-	case "list":
+	case "list", "rows":
 		if len(positionals) != 0 {
-			fmt.Fprintf(a.Stderr, "agent-picker list: unexpected argument %q\n", positionals[0])
+			fmt.Fprintf(a.Stderr, "agent-picker %s: unexpected argument %q\n", command, positionals[0])
 			flags.Usage()
 			return exitUsage
 		}
-		return a.listCommand(ctx, *provider, identities)
+		write := a.List
+		if command == "rows" {
+			write = a.PickerRows
+		}
+		if err := write(ctx, *provider); err != nil {
+			fmt.Fprintln(a.Stderr, failureMessage(ctx, err))
+			return exitFailure
+		}
+		return 0
 	}
 	return 0
 }
@@ -147,23 +151,6 @@ func (a *App) selectCommand(ctx context.Context, provider string) int {
 	return exitFailure
 }
 
-func (a *App) listCommand(ctx context.Context, provider string, identities bool) int {
-	var err error
-	if identities {
-		var snapshot agentSnapshot
-		if snapshot, err = a.snapshot(ctx, provider); err == nil {
-			_, err = fmt.Fprint(a.Stdout, snapshot.selectionRows())
-		}
-	} else {
-		err = a.List(ctx, provider)
-	}
-	if err != nil {
-		fmt.Fprintln(a.Stderr, failureMessage(ctx, err))
-		return exitFailure
-	}
-	return 0
-}
-
 func failureMessage(ctx context.Context, err error) string {
 	if ctx.Err() != nil {
 		return "agent-picker: interrupted"
@@ -178,8 +165,10 @@ func validProvider(provider string) bool {
 func (a *App) printUsage() {
 	fmt.Fprintln(a.Stderr, "Usage:")
 	fmt.Fprintf(a.Stderr, "  agent-picker popup [-provider %s] [TMUX_CLIENT]\n", providerUsage)
-	fmt.Fprintf(a.Stderr, "  agent-picker select [-provider %s]\n", providerUsage)
 	fmt.Fprintf(a.Stderr, "  agent-picker list [-provider %s]\n", providerUsage)
+	fmt.Fprintln(a.Stderr, "Used by the picker itself:")
+	fmt.Fprintf(a.Stderr, "  agent-picker select [-provider %s]\n", providerUsage)
+	fmt.Fprintf(a.Stderr, "  agent-picker rows [-provider %s]\n", providerUsage)
 	fmt.Fprintln(a.Stderr, "  agent-picker terminate -provider PROVIDER -pane PANE -pid PID -identity IDENTITY")
 }
 

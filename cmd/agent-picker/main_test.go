@@ -206,7 +206,8 @@ func TestListBlackBoxWithProviderAliases(t *testing.T) {
 	}
 	rows := string(output)
 	for _, want := range []string{
-		"\tclaude\tunknown\t", "\tcodex \tunknown\t", "\tcursor\tunknown\t   0m\t",
+		fmt.Sprintf("%%1\t%d\tclaude\tunknown\t", claudePID), fmt.Sprintf("%%2\t%d\tcodex\tunknown\t", codexPID),
+		fmt.Sprintf("%%3\t%d\tcursor\tunknown\t", cursorPID),
 		"/tmp/Claude Path", "/tmp/Codex Path", "/tmp/Cursor Path",
 	} {
 		if !strings.Contains(rows, want) {
@@ -238,17 +239,17 @@ func TestTerminateBlackBoxRechecksIdentityAndSignalsFixture(t *testing.T) {
 	env := append(os.Environ(), "PATH="+tmp+string(os.PathListSeparator)+os.Getenv("PATH"),
 		fmt.Sprintf("AGENT_PICKER_TEST_CODEX_PID=%d", agent.Process.Pid),
 		"AGENT_PICKER_TEST_PANES=/dev/ttys002\t%2\twork\twork:1.0\t/project\n")
-	list := exec.Command(binary, "list", "-provider", "codex", "-identities")
+	list := exec.Command(binary, "rows", "-provider", "codex")
 	list.Env = env
 	output, err := list.CombinedOutput()
 	if err != nil {
 		t.Fatalf("list: %v\n%s", err, output)
 	}
 	fields := strings.Split(strings.TrimSuffix(string(output), "\n"), "\t")
-	if len(fields) != 9 {
+	if len(fields) != 10 {
 		t.Fatalf("unexpected row: %q", output)
 	}
-	args := []string{"terminate", "-provider", fields[2], "-pane", fields[0], "-pid", fields[1], "-identity", fields[8]}
+	args := []string{"terminate", "-provider", fields[2], "-pane", fields[0], "-pid", fields[1], "-identity", fields[3]}
 	stale := exec.Command(binary, args...)
 	stale.Env = append(append([]string{}, env...), "AGENT_PICKER_TEST_STARTED=Mon Jan 2 12:00:01 2006")
 	if output, err := stale.CombinedOutput(); err == nil || !strings.Contains(string(output), "agent changed") {

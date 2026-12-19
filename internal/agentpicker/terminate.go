@@ -18,7 +18,7 @@ func (a *App) terminateCommand(ctx context.Context, args []string) int {
 	provider := flags.String("provider", "", "provider of the selected process")
 	pane := flags.String("pane", "", "tmux pane ID")
 	pid := flags.Int("pid", 0, "selected PID")
-	identity := flags.String("identity", "", "process identity from list -identities")
+	identity := flags.String("identity", "", "process identity from the picker rows")
 	flags.Usage = func() {
 		fmt.Fprintln(a.Stderr, "Usage: agent-picker terminate -provider PROVIDER -pane PANE -pid PID -identity IDENTITY")
 	}
@@ -28,7 +28,6 @@ func (a *App) terminateCommand(ctx context.Context, args []string) int {
 		}
 		return exitUsage
 	}
-	*provider = strings.TrimSpace(*provider) // fzf's provider display is padded.
 	paneNumber, paneErr := strconv.Atoi(strings.TrimPrefix(*pane, "%"))
 	decoded, identityErr := hex.DecodeString(*identity)
 	if providerLabel(*provider) == "" || *pid <= 1 || !strings.HasPrefix(*pane, "%") || paneErr != nil || paneNumber < 0 ||

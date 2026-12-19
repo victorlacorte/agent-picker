@@ -41,10 +41,12 @@ func (a *App) fzfArgs(ctx context.Context, provider string) ([]string, error) {
 		header = label + " agents: enter jump, ctrl-x terminate"
 	}
 	args := []string{
-		"--delimiter=\\t", "--with-nth=1,3,4,5,6,7", "--ansi", "--reverse", "--cycle",
+		"--delimiter=\\t", "--with-nth=" + pickerShownFields, "--ansi", "--reverse", "--cycle",
 		"--header=" + header,
-		"--preview=tmux capture-pane -ept {1}", "--preview-window=up,70%,follow",
-		`--bind=ctrl-x:execute-silent("$AGENT_PICKER" terminate -provider {3} -pane {1} -pid {2} -identity {9})+reload(sleep 0.3; "$AGENT_PICKER" list -provider "$AGENT_PICKER_PROVIDER" -identities)`,
+		"--preview=tmux capture-pane -ept " + pickerPaneField, "--preview-window=up,70%,follow",
+		`--bind=ctrl-x:execute-silent("$AGENT_PICKER" terminate -provider ` + pickerProviderField +
+			` -pane ` + pickerPaneField + ` -pid ` + pickerPIDField + ` -identity ` + pickerIdentityField +
+			`)+reload(sleep 0.3; "$AGENT_PICKER" rows -provider "$AGENT_PICKER_PROVIDER")`,
 	}
 	return append(args, extra...), nil
 }
@@ -79,7 +81,7 @@ func (a *App) Select(ctx context.Context, provider string) error {
 			result <- discoveryResult{empty: true}
 			cancelDiscovery()
 		default:
-			_, writeErr := io.WriteString(writer, snapshot.selectionRows())
+			_, writeErr := io.WriteString(writer, pickerRows(snapshot.agents, snapshot.now, a.Home))
 			_ = writer.CloseWithError(writeErr)
 			result <- discoveryResult{}
 		}
@@ -115,7 +117,7 @@ func (a *App) Select(ctx context.Context, provider string) error {
 		return nil
 	}
 	fields := strings.Split(selected, "\t")
-	if len(fields) < 3 {
+	if len(fields) < pickerDataFields {
 		return fmt.Errorf("unexpected selection from fzf: %q", selected)
 	}
 	if err := a.jump(ctx, fields[0]); err != nil {

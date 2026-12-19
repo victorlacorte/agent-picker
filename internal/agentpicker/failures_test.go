@@ -104,14 +104,10 @@ func TestMissingOptionalToolsAreNotErrors(t *testing.T) {
 }
 
 func TestListFailure(t *testing.T) {
-	for _, identities := range []bool{false, true} {
-		args := []string{"list"}
-		if identities {
-			args = append(args, "-identities")
-		}
-		code, stdout, stderr := runMain(t, failingRunner(map[string]string{"tmux list-panes": "no server running"}, "", nil), args...)
+	for _, command := range []string{"list", "rows"} {
+		code, stdout, stderr := runMain(t, failingRunner(map[string]string{"tmux list-panes": "no server running"}, "", nil), command)
 		if code != exitFailure || stdout != "" || stderr != "agent-picker: list tmux panes: no server running\n" {
-			t.Fatalf("identities=%v: code=%d stdout=%q stderr=%q", identities, code, stdout, stderr)
+			t.Fatalf("%s: code=%d stdout=%q stderr=%q", command, code, stdout, stderr)
 		}
 	}
 }
@@ -130,11 +126,11 @@ func TestSelectFailures(t *testing.T) {
 		{name: "fzf option", fail: map[string]string{"tmux show-option -gqv @agent_fzf_options": "lost server"}, want: "agent-picker: read tmux option @agent_fzf_options: lost server"},
 		{name: "fzf error", fzfErr: exitStatus(2), want: "agent-picker: fzf failed: exit status 2"},
 		{name: "fzf killed", fzfErr: exitStatus(-1), want: "agent-picker: fzf failed: exit status -1"},
-		{name: "jump", selected: "%9\t200\tcodex\n", fail: map[string]string{"tmux select-window": "can't find window: %9"}, want: "agent-picker: jump to pane %9: can't find window: %9"},
+		{name: "jump", selected: "%9\t200\tcodex\tid\n", fail: map[string]string{"tmux select-window": "can't find window: %9"}, want: "agent-picker: jump to pane %9: can't find window: %9"},
 		{name: "malformed selection", selected: "query\n", want: `agent-picker: unexpected selection from fzf: "query"`},
 		{name: "fzf no match", fzfErr: exitStatus(1)},
 		{name: "fzf cancelled", fzfErr: exitStatus(130)},
-		{name: "jumped", selected: "%9\t200\tcodex\n"},
+		{name: "jumped", selected: "%9\t200\tcodex\tid\n"},
 	}
 	for _, tt := range tests {
 		for _, inPopup := range []bool{true, false} {
