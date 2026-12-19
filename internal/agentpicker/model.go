@@ -62,10 +62,6 @@ func FormatRows(agents []Agent, now time.Time) []string {
 	return rows
 }
 
-func FormatRow(agent Agent, now time.Time) string {
-	return formatRow(agent, now, utf8.RuneCountInString(agent.Location), utf8.RuneCountInString(agent.Path))
-}
-
 func formatRow(agent Agent, now time.Time, locationWidth, pathWidth int) string {
 	ageNumber := ageMinutes(now, agent.Activity)
 	age := "-"
