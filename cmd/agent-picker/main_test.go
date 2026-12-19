@@ -17,7 +17,25 @@ func TestMain(m *testing.M) {
 		runHelper(filepath.Base(os.Args[0]), os.Args[1:])
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	os.Exit(runTests(m))
+}
+
+// pickerBinary is built once per test run, since every black-box test needs it.
+var pickerBinary string
+
+func runTests(m *testing.M) int {
+	dir, err := os.MkdirTemp("", "agent-picker-test-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer os.RemoveAll(dir)
+	pickerBinary = filepath.Join(dir, "agent-picker")
+	if output, err := exec.Command("go", "build", "-o", pickerBinary, ".").CombinedOutput(); err != nil {
+		fmt.Fprintf(os.Stderr, "build agent-picker: %v\n%s", err, output)
+		return 1
+	}
+	return m.Run()
 }
 
 func runHelper(name string, args []string) {
@@ -74,8 +92,7 @@ func runHelper(name string, args []string) {
 
 func TestPopupBlackBoxWithExplicitCommand(t *testing.T) {
 	tmp := t.TempDir()
-	binary := filepath.Join(tmp, "agent-picker")
-	buildPicker(t, binary, filepath.Join(tmp, "go-cache"))
+	binary := pickerBinary
 	aliasTools(t, tmp, "tmux", "ps", "codex")
 	log := filepath.Join(tmp, "tmux.log")
 	command := exec.Command(binary, "popup", "blackbox")
@@ -105,8 +122,7 @@ func TestPopupBlackBoxWithExplicitCommand(t *testing.T) {
 
 func TestListBlackBoxWithProviderAliases(t *testing.T) {
 	tmp := t.TempDir()
-	binary := filepath.Join(tmp, "agent-picker")
-	buildPicker(t, binary, filepath.Join(tmp, "go-cache"))
+	binary := pickerBinary
 	aliasTools(t, tmp, "tmux", "fzf", "ps", "lsof", "jq", "codex", "claude")
 	cursorVersion := filepath.Join(tmp, "share", "cursor-agent", "versions", "x")
 	cursorBinary := filepath.Join(cursorVersion, "cursor-agent")
@@ -196,8 +212,7 @@ func startAgentProcess(t *testing.T, executable string) *exec.Cmd {
 
 func TestTerminateBlackBoxRechecksIdentityAndSignalsFixture(t *testing.T) {
 	tmp := t.TempDir()
-	binary := filepath.Join(tmp, "agent-picker")
-	buildPicker(t, binary, filepath.Join(tmp, "go-cache"))
+	binary := pickerBinary
 	aliasTools(t, tmp, "tmux", "ps", "lsof", "codex")
 	agent := startAgentProcess(t, filepath.Join(tmp, "codex"))
 	env := append(os.Environ(), "PATH="+tmp+string(os.PathListSeparator)+os.Getenv("PATH"), "AGENT_PICKER_TEST_HELPER=1",
@@ -237,15 +252,6 @@ func TestTerminateBlackBoxRechecksIdentityAndSignalsFixture(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("fixture did not exit")
-	}
-}
-
-func buildPicker(t *testing.T, binary, cache string) {
-	t.Helper()
-	build := exec.Command("go", "build", "-o", binary, ".")
-	build.Env = append(os.Environ(), "GOCACHE="+cache, "GOENV=off")
-	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build agent-picker: %v\n%s", err, output)
 	}
 }
 
