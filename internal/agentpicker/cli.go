@@ -90,9 +90,11 @@ func (a *App) Main(ctx context.Context, args []string) int {
 
 // popupCommand runs from a tmux key binding when given a client. run-shell
 // drops stderr there, and on a nonzero status replaces the pane with an error,
-// so a failure is shown as one tmux message instead.
+// so a failure is shown as one tmux message instead. Finding no agents is shown
+// in tmux even without a client, in place of the popup.
 func (a *App) popupCommand(ctx context.Context, provider, client string) int {
 	err := a.Popup(ctx, provider, client)
+	var noAgents noAgentsError
 	switch {
 	case err == nil:
 		return 0
@@ -100,6 +102,14 @@ func (a *App) popupCommand(ctx context.Context, provider, client string) int {
 		if client != "" {
 			return 0
 		}
+		return exitFailure
+	case errors.As(err, &noAgents):
+		displayErr := a.displayMessage(ctx, client, noAgents.Error())
+		if displayErr == nil {
+			return 0
+		}
+		fmt.Fprintln(a.Stderr, noAgents.Error())
+		fmt.Fprintln(a.Stderr, "agent-picker: "+displayErr.Error())
 		return exitFailure
 	}
 	message := failureMessage(ctx, err)

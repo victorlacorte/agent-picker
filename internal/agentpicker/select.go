@@ -21,22 +21,20 @@ func pickerClient() (string, bool) {
 	return os.LookupEnv("AGENT_PICKER_CLIENT")
 }
 
-// Select runs the picker. It returns nil when the user jumps to an agent,
-// cancels, or there are no agents to pick from.
-func (a *App) Select(ctx context.Context, provider string) error {
+// fzfArgs checks that the picker can start, and returns the fzf arguments.
+func (a *App) fzfArgs(ctx context.Context, provider string) ([]string, error) {
 	for _, tool := range []string{"tmux", "fzf"} {
 		if _, err := a.Runner.LookPath(tool); err != nil {
-			return errors.New(tool + " is required")
+			return nil, errors.New(tool + " is required")
 		}
 	}
-
 	options, err := a.option(ctx, "@agent_fzf_options", "")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	extra, err := SplitShellWords(options)
 	if err != nil {
-		return fmt.Errorf("invalid fzf options: %w", err)
+		return nil, fmt.Errorf("invalid fzf options: %w", err)
 	}
 	header := "Agents: enter jump, ctrl-x terminate"
 	if label := providerLabel(provider); label != "" {
@@ -48,7 +46,17 @@ func (a *App) Select(ctx context.Context, provider string) error {
 		"--preview=tmux capture-pane -ept {1}", "--preview-window=up,70%,follow",
 		`--bind=ctrl-x:execute-silent("$AGENT_PICKER" terminate -provider {3} -pane {1} -pid {2} -identity {8})+reload(sleep 0.3; "$AGENT_PICKER" list -provider "$AGENT_PICKER_PROVIDER" -identities)`,
 	}
-	args = append(args, extra...)
+	return append(args, extra...), nil
+}
+
+// Select runs the picker. It returns nil when the user jumps to an agent,
+// cancels, or there are no agents to pick from. It discovers agents itself,
+// even after popup has, so that its rows are fresh.
+func (a *App) Select(ctx context.Context, provider string) error {
+	args, err := a.fzfArgs(ctx, provider)
+	if err != nil {
+		return err
+	}
 
 	// fzf starts while discovery runs. Discovery stops fzf if it fails or finds
 	// no agents, and fzf exiting first stops discovery.

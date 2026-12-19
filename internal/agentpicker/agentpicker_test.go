@@ -673,6 +673,13 @@ func TestCLICommandsAndProviders(t *testing.T) {
 					calls := commandLines(commands)
 					switch command {
 					case "popup":
+						// The fixture has no Claude agents, so that popup only shows a message.
+						if provider == "claude" {
+							if strings.Contains(calls, "display-popup") || !strings.Contains(calls, "display-message -c client-one agent-picker: no running Claude agents found") {
+								t.Fatalf("popup did not report no Claude agents:\n%s", calls)
+							}
+							break
+						}
 						want := "display-popup -c client-one"
 						if !strings.Contains(calls, want) || !strings.Contains(calls, "select -provider '"+provider+"'") {
 							t.Fatalf("popup was not dispatched with provider %q:\n%s", provider, calls)
@@ -698,7 +705,7 @@ func TestCLICommandsAndProviders(t *testing.T) {
 }
 
 func TestCLIPopupOptionalClient(t *testing.T) {
-	runner := &fakeRunner{available: map[string]bool{"tmux": true, "codex": true}}
+	runner := &fakeRunner{available: map[string]bool{"tmux": true, "fzf": true, "codex": true}}
 	runner.handle = func(command Command) (string, error) {
 		out, _ := fakeAgentResponse(command)
 		return out, nil
@@ -1025,7 +1032,7 @@ func containsArgument(arguments []string, name, following string) bool {
 }
 
 func TestPopupOptionsAndPrefixedSessionName(t *testing.T) {
-	runner := &fakeRunner{available: map[string]bool{"tmux": true, "codex": true}}
+	runner := &fakeRunner{available: map[string]bool{"tmux": true, "fzf": true, "codex": true}}
 	runner.handle = func(command Command) (string, error) {
 		joined := strings.Join(command.Args, " ")
 		switch {
@@ -1060,7 +1067,7 @@ func TestPopupOptionsAndPrefixedSessionName(t *testing.T) {
 }
 
 func TestPopupNoHost(t *testing.T) {
-	runner := &fakeRunner{available: map[string]bool{"tmux": true, "codex": true}}
+	runner := &fakeRunner{available: map[string]bool{"tmux": true, "fzf": true, "codex": true}}
 	runner.handle = func(command Command) (string, error) {
 		out, _ := fakeAgentResponse(command)
 		return out, nil
@@ -1076,21 +1083,30 @@ func TestPopupNoHost(t *testing.T) {
 	}
 }
 
-func TestPopupStartsWithoutDiscoveryOrGlobalState(t *testing.T) {
-	runner := &fakeRunner{available: map[string]bool{"tmux": true}}
-	app := newTestApp(runner, &fakeClock{}, t.TempDir())
-	app.Stderr = &strings.Builder{}
-	if err := app.Popup(t.Context(), "claude", "client-one"); err != nil {
-		t.Fatal(err)
-	}
-	calls := commandLines(runner.Commands())
-	if !strings.Contains(calls, "tmux display-popup -c client-one") {
-		t.Fatalf("popup was not displayed:\n%s", calls)
-	}
-	for _, unwanted := range []string{"claude ", "ps ", "list-panes", "lsof ", "@agent_parent", "set-option"} {
-		if strings.Contains(calls, unwanted) {
-			t.Fatalf("popup unexpectedly called %q:\n%s", unwanted, calls)
-		}
+func TestPopupWithNoAgentsOnlyShowsMessage(t *testing.T) {
+	for _, client := range []string{"client-one", ""} {
+		t.Run("client="+client, func(t *testing.T) {
+			runner := &fakeRunner{available: map[string]bool{"tmux": true, "fzf": true}}
+			args := []string{"popup", "-provider", "codex"}
+			wantMessage := "tmux display-message agent-picker: no running Codex agents found"
+			if client != "" {
+				args = append(args, client)
+				wantMessage = "tmux display-message -c client-one agent-picker: no running Codex agents found"
+			}
+			code, _, stderr := runMain(t, runner, args...)
+			if code != 0 || stderr != "" {
+				t.Fatalf("code=%d stderr=%q", code, stderr)
+			}
+			calls := commandLines(runner.Commands())
+			if !strings.Contains(calls, wantMessage) {
+				t.Fatalf("missing %q in calls:\n%s", wantMessage, calls)
+			}
+			for _, unwanted := range []string{"display-popup", "set-option"} {
+				if strings.Contains(calls, unwanted) {
+					t.Fatalf("popup unexpectedly called %q:\n%s", unwanted, calls)
+				}
+			}
+		})
 	}
 }
 

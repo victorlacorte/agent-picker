@@ -230,14 +230,15 @@ func TestSelectUndeliverableMessage(t *testing.T) {
 
 func TestPopupFailures(t *testing.T) {
 	tests := []struct {
-		name     string
-		client   string
-		missing  bool
-		fail     map[string]string
-		popupErr error
-		code     int
-		stderr   string
-		messages []string
+		name       string
+		client     string
+		missing    string
+		fail       map[string]string
+		fzfOptions string
+		popupErr   error
+		code       int
+		stderr     string
+		messages   []string
 	}{
 		{name: "select reported", client: "origin", popupErr: exitStatus(exitReported)},
 		{name: "select reported without client", popupErr: exitStatus(exitReported), code: exitFailure},
@@ -247,27 +248,42 @@ func TestPopupFailures(t *testing.T) {
 			code: exitFailure, stderr: "agent-picker: open popup: can't open popup\n"},
 		{name: "select failed silently", client: "origin", popupErr: exitStatus(1),
 			messages: []string{"agent-picker: open popup: exit status 1"}},
-		{name: "option", client: "origin", fail: map[string]string{"tmux show-option": "lost server"},
+		{name: "popup option", client: "origin", fail: map[string]string{"tmux show-option -gqv @agent_popup_width": "lost server"},
 			messages: []string{"agent-picker: read tmux option @agent_popup_width: lost server"}},
+		{name: "fzf option", client: "origin", fail: map[string]string{"tmux show-option -gqv @agent_fzf_options": "lost server"},
+			messages: []string{"agent-picker: read tmux option @agent_fzf_options: lost server"}},
+		{name: "invalid fzf options", client: "origin", fzfOptions: "--bind='x",
+			messages: []string{"agent-picker: invalid fzf options: unterminated quote or escape"}},
+		{name: "discovery", client: "origin", fail: map[string]string{"ps -Ao": "ps: denied"},
+			messages: []string{"agent-picker: list processes: ps: denied"}},
+		{name: "discovery without client", fail: map[string]string{"ps -Ao": "ps: denied"},
+			code: exitFailure, stderr: "agent-picker: list processes: ps: denied\n"},
+		{name: "missing fzf", client: "origin", missing: "fzf", messages: []string{"agent-picker: fzf is required"}},
+		{name: "missing fzf without client", missing: "fzf", code: exitFailure, stderr: "agent-picker: fzf is required\n"},
+		{name: "no agents undeliverable", client: "origin", missing: "codex", fail: map[string]string{"tmux display-message": "no client"},
+			code: exitFailure, stderr: "agent-picker: no running agents found\nagent-picker: show tmux message: no client\n",
+			messages: []string{"agent-picker: no running agents found"}},
 		{name: "undeliverable", client: "origin", fail: map[string]string{"tmux display-popup": "no client", "tmux display-message": "no client"},
 			code: exitFailure, stderr: "agent-picker: open popup: no client\nagent-picker: show tmux message: no client\n",
 			messages: []string{"agent-picker: open popup: no client"}},
-		{name: "missing tmux", missing: true, code: exitFailure, stderr: "agent-picker: tmux is required\n"},
+		{name: "missing tmux", missing: "tmux", code: exitFailure, stderr: "agent-picker: tmux is required\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			runner := failingRunner(tt.fail, "", nil)
-			if tt.missing {
-				runner.available["tmux"] = false
+			if tt.missing != "" {
+				runner.available[tt.missing] = false
 			}
-			if tt.popupErr != nil {
-				fallback := runner.handle
-				runner.handle = func(command Command) (string, error) {
-					if len(command.Args) > 0 && command.Args[0] == "display-popup" {
-						return "", tt.popupErr
-					}
-					return fallback(command)
+			fallback := runner.handle
+			runner.handle = func(command Command) (string, error) {
+				joined := strings.Join(command.Args, " ")
+				switch {
+				case tt.popupErr != nil && strings.HasPrefix(joined, "display-popup"):
+					return "", tt.popupErr
+				case tt.fzfOptions != "" && joined == "show-option -gqv @agent_fzf_options":
+					return tt.fzfOptions, nil
 				}
+				return fallback(command)
 			}
 			args := []string{"popup"}
 			if tt.client != "" {

@@ -42,12 +42,14 @@ func runTests(m *testing.M) int {
 func TestPopupBlackBoxWithExplicitCommand(t *testing.T) {
 	tmp := t.TempDir()
 	binary := pickerBinary
-	aliasTools(t, tmp, "tmux", "ps", "codex")
+	aliasTools(t, tmp, "tmux", "fzf", "ps", "codex")
+	agent := startAgentHelper(t, filepath.Join(tmp, "codex"))
 	log := filepath.Join(tmp, "tmux.log")
 	command := exec.Command(binary, "popup", "blackbox")
 	command.Env = append(os.Environ(),
 		"PATH="+tmp+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"AGENT_PICKER_TEST_LOG="+log,
+		fmt.Sprintf("AGENT_PICKER_TEST_CODEX_PID=%d", agent),
 		"AGENT_PICKER_TEST_PANES=/dev/ttys002\t%2\tcodex-two\tcodex-two:1.1\t/tmp/Codex Path\n",
 	)
 	if output, err := command.CombinedOutput(); err != nil {
@@ -74,28 +76,47 @@ func TestFailuresBlackBox(t *testing.T) {
 		name     string
 		args     []string
 		env      []string
+		fzf      bool // put a fake fzf on PATH
+		agent    bool // run a fake Codex agent in a pane
 		code     int
 		stderr   string
 		messages string
 	}{
 		{name: "list", args: []string{"list"}, env: []string{"AGENT_PICKER_TEST_TMUX_FAIL=list-panes"},
 			code: 1, stderr: "agent-picker: list tmux panes: fake tmux list-panes failed\n"},
-		{name: "popup after select reported", args: []string{"popup", "blackbox"}, env: []string{"AGENT_PICKER_TEST_POPUP_STATUS=3"}},
+		{name: "popup after select reported", args: []string{"popup", "blackbox"}, env: []string{"AGENT_PICKER_TEST_POPUP_STATUS=3"},
+			fzf: true, agent: true},
 		{name: "popup failed", args: []string{"popup", "blackbox"}, env: []string{"AGENT_PICKER_TEST_TMUX_FAIL=display-popup"},
-			messages: "display-message -c blackbox agent-picker: open popup: fake tmux display-popup failed\n"},
+			fzf: true, agent: true, messages: "display-message -c blackbox agent-picker: open popup: fake tmux display-popup failed\n"},
 		{name: "popup failed without client", args: []string{"popup"}, env: []string{"AGENT_PICKER_TEST_TMUX_FAIL=display-popup"},
-			code: 1, stderr: "agent-picker: open popup: fake tmux display-popup failed\n"},
+			fzf: true, agent: true, code: 1, stderr: "agent-picker: open popup: fake tmux display-popup failed\n"},
+		{name: "popup without fzf", args: []string{"popup", "blackbox"}, agent: true,
+			messages: "display-message -c blackbox agent-picker: fzf is required\n"},
+		{name: "popup without fzf or client", args: []string{"popup"}, agent: true,
+			code: 1, stderr: "agent-picker: fzf is required\n"},
+		{name: "popup with no agents", args: []string{"popup", "blackbox"}, fzf: true,
+			messages: "display-message -c blackbox agent-picker: no running agents found\n"},
 		{name: "select in popup without fzf", args: []string{"select"}, env: []string{"AGENT_PICKER_CLIENT=blackbox"},
 			code: 3, messages: "display-message -c blackbox agent-picker: fzf is required\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tmp := t.TempDir()
-			aliasTools(t, tmp, "tmux", "ps")
+			aliasTools(t, tmp, "tmux", "ps", "codex")
+			if tt.fzf {
+				aliasTools(t, tmp, "fzf")
+			}
+			env := []string{
+				// Only the fakes are on PATH.
+				"PATH=" + tmp, "AGENT_PICKER_TEST_LOG=" + filepath.Join(tmp, "tmux.log"),
+				"AGENT_PICKER_TEST_PANES=/dev/ttys002\t%2\twork\twork:1.0\t/project\n",
+			}
+			if tt.agent {
+				env = append(env, fmt.Sprintf("AGENT_PICKER_TEST_CODEX_PID=%d", startAgentHelper(t, filepath.Join(tmp, "codex"))))
+			}
 			log := filepath.Join(tmp, "tmux.log")
 			command := exec.Command(pickerBinary, tt.args...)
-			// Only the fakes are on PATH, so fzf is missing.
-			command.Env = append(os.Environ(), append([]string{"PATH=" + tmp, "AGENT_PICKER_TEST_LOG=" + log}, tt.env...)...)
+			command.Env = append(os.Environ(), append(env, tt.env...)...)
 			var stderr strings.Builder
 			command.Stderr = &stderr
 			err := command.Run()
