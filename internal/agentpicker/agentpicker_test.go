@@ -1085,10 +1085,10 @@ func TestPopupOptionsAndPrefixedSessionName(t *testing.T) {
 	runner := &fakeRunner{available: map[string]bool{"tmux": true, "fzf": true, "codex": true}}
 	runner.handle = func(command Command) (string, error) {
 		joined := strings.Join(command.Args, " ")
-		switch {
-		case joined == "show-option -gqv @agent_popup_width":
+		switch joined {
+		case "show-option -gqv @agent_popup_width":
 			return "81%", nil
-		case joined == "show-option -gqv @agent_popup_height":
+		case "show-option -gqv @agent_popup_height":
 			return "72%", nil
 		}
 		if out, ok := fakeAgentResponse(command); ok {

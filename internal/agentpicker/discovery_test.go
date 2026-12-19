@@ -291,9 +291,10 @@ func TestCursorDiscoversBothInstallations(t *testing.T) {
 			app := newTestApp(r, &fakeClock{}, home)
 			got := mustCollect(t, app.collectCursorAgents, inv)
 			want := []int{100, 200}
-			if configured == "agent" {
+			switch configured {
+			case "agent":
 				want = []int{200}
-			} else if configured == "cursor-agent" {
+			case "cursor-agent":
 				want = []int{100}
 			}
 			var pids []int

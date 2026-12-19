@@ -12,8 +12,9 @@ import (
 )
 
 // startCancelledCommand runs script with OSRunner, cancels it once the script
-// has created its ready file, and returns Run's error and duration.
-func startCancelledCommand(t *testing.T, script string) (error, time.Duration) {
+// has created its ready file, and returns how long Run took to return after
+// the cancel, and its error.
+func startCancelledCommand(t *testing.T, script string) (time.Duration, error) {
 	t.Helper()
 	ready := filepath.Join(t.TempDir(), "ready")
 	ctx, cancel := context.WithCancel(t.Context())
@@ -35,15 +36,15 @@ func startCancelledCommand(t *testing.T, script string) (error, time.Duration) {
 	cancel()
 	select {
 	case err := <-done:
-		return err, time.Since(start)
+		return time.Since(start), err
 	case <-time.After(commandWaitDelay + 5*time.Second):
 		t.Fatal("command was not stopped")
-		return nil, 0
+		return 0, nil
 	}
 }
 
 func TestOSRunnerCancelSendsSIGTERM(t *testing.T) {
-	err, _ := startCancelledCommand(t, `trap 'exit 7' TERM; : > "$1"; while :; do sleep 0.05; done`)
+	_, err := startCancelledCommand(t, `trap 'exit 7' TERM; : > "$1"; while :; do sleep 0.05; done`)
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() != 7 {
 		t.Fatalf("want exit status 7 from the TERM trap, got %v", err)
@@ -51,7 +52,7 @@ func TestOSRunnerCancelSendsSIGTERM(t *testing.T) {
 }
 
 func TestOSRunnerCancelKillsAfterWaitDelay(t *testing.T) {
-	err, elapsed := startCancelledCommand(t, `trap '' TERM; : > "$1"; exec sleep 60`)
+	elapsed, err := startCancelledCommand(t, `trap '' TERM; : > "$1"; exec sleep 60`)
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.Sys().(syscall.WaitStatus).Signal() != syscall.SIGKILL {
 		t.Fatalf("want SIGKILL after the wait delay, got %v", err)
