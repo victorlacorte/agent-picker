@@ -1,6 +1,7 @@
 package agentpicker
 
 import (
+	"bufio"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -607,10 +608,21 @@ func TestDecodeProcessArguments(t *testing.T) {
 func TestOSProcessArgumentsPreserveBoundaries(t *testing.T) {
 	cmd := exec.Command(os.Args[0], "-test.run=^TestProcessArgumentsChild$", "--", "say --print literally", "quotes ' and spaces", "")
 	cmd.Env = append(os.Environ(), "AGENT_PICKER_ARGUMENT_CHILD=1", "ARGUMENT_TEST_SECRET=not-an-argument")
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	// Start can return before the kernel finishes setting up the new program,
+	// and Linux shows an empty /proc/PID/cmdline until it does. Wait until the
+	// child is running.
+	ready, err := bufio.NewReader(stdout).ReadString('\n')
+	if err != nil || ready != "ready\n" {
+		t.Fatalf("child did not start: %q %v", ready, err)
+	}
 	got, err := (OSRunner{}).ProcessArgs(cmd.Process.Pid)
 	if err != nil {
 		t.Fatal(err)
@@ -622,6 +634,7 @@ func TestOSProcessArgumentsPreserveBoundaries(t *testing.T) {
 
 func TestProcessArgumentsChild(t *testing.T) {
 	if os.Getenv("AGENT_PICKER_ARGUMENT_CHILD") == "1" {
+		fmt.Println("ready")
 		time.Sleep(time.Hour)
 	}
 }
