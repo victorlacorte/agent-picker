@@ -98,6 +98,20 @@ func TestInteractiveInvocationModes(t *testing.T) {
 		{"cursor", []string{"agent", "ls"}, false},
 		{"cursor", []string{"node", "/install/index.js", "--type=worker"}, false},
 		{"cursor", nil, false},
+		{"cursor", []string{"agent", "--resume"}, false},
+		{"codex", []string{"codex", "-v"}, true},
+		{"codex", []string{"codex", "--print", "hello"}, true},
+		{"claude", []string{"claude", "-v"}, false},
+		{"claude", []string{"claude", "-mopus", "hello"}, true},
+		{"claude", []string{"claude", "-w", "feature", "--continue"}, true},
+		{"claude", []string{"claude", "--help=all"}, false},
+		{"claude", []string{"claude", "--type", "worker"}, true},
+		{"claude", []string{"claude", "--worker"}, false},
+		{"claude", []string{"/opt/claude", "/opt/claude/cli.mjs", "agents"}, false},
+		{"codex", []string{"codex", "/prompt/file.js", "exec"}, true},
+		{"other", []string{"other"}, false},
+		{"", []string{"claude"}, false},
+		{"claude", []string{""}, false},
 	} {
 		t.Run(tc.provider+"/"+strings.Join(tc.argv, " "), func(t *testing.T) {
 			if got := interactiveInvocation(tc.provider, tc.argv); got != tc.want {
