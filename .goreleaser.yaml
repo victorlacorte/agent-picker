@@ -10,8 +10,10 @@ builds:
     binary: agent-picker
     env:
       - CGO_ENABLED=0
-    goos: [darwin, linux]
-    goarch: [amd64, arm64]
+    # No darwin_amd64: Intel Macs are discontinued, and CI only tests macOS on arm64.
+    # Keep in sync with the target list in .github/workflows/ci.yml and the
+    # binary count in .github/workflows/release.yml.
+    targets: [darwin_arm64, linux_amd64, linux_arm64]
     # -trimpath and mod_timestamp make the binaries reproducible. No -X
     # ldflags: the version command reads the tag from the build info that Go
     # stamps from the checked-out tag.

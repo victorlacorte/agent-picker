@@ -31,11 +31,13 @@ jobs:
       matrix:
         # minimum: exactly the version in go.mod's go line, the oldest supported.
         # stable: the newest Go release, which builds the release binaries.
+        # Every released platform (see .goreleaser.yaml) is tested on stable.
         # macOS runs the darwin-only code, such as process_args_darwin.go.
         # Testing the minimum Go there too would mostly repeat the Linux run.
         include:
           - { os: ubuntu-latest, go: minimum }
           - { os: ubuntu-latest, go: stable }
+          - { os: ubuntu-24.04-arm, go: stable }
           - { os: macos-latest, go: stable }
 
     steps:
@@ -103,7 +105,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          for target in darwin/amd64 darwin/arm64 linux/amd64 linux/arm64; do
+          for target in darwin/arm64 linux/amd64 linux/arm64; do
             printf 'Building %s\n' "$target"
             CGO_ENABLED=0 GOOS="${target%/*}" GOARCH="${target#*/}" go build -o /dev/null ./cmd/agent-picker
           done
