@@ -65,6 +65,9 @@ func TestProcessSnapshotParsing(t *testing.T) {
 }
 
 func TestInteractiveInvocationModes(t *testing.T) {
+	rules := map[string]invocationRules{
+		"claude": claudeInvocation, "codex": codexInvocation, "cursor": cursorInvocation,
+	}
 	for _, tc := range []struct {
 		provider string
 		argv     []string
@@ -110,12 +113,10 @@ func TestInteractiveInvocationModes(t *testing.T) {
 		{"claude", []string{"claude", "--worker"}, false},
 		{"claude", []string{"/opt/claude", "/opt/claude/cli.mjs", "agents"}, false},
 		{"codex", []string{"codex", "/prompt/file.js", "exec"}, true},
-		{"other", []string{"other"}, false},
-		{"", []string{"claude"}, false},
 		{"claude", []string{""}, false},
 	} {
 		t.Run(tc.provider+"/"+strings.Join(tc.argv, " "), func(t *testing.T) {
-			if got := interactiveInvocation(tc.provider, tc.argv); got != tc.want {
+			if got := interactiveInvocation(rules[tc.provider], tc.argv); got != tc.want {
 				t.Fatalf("got %v want %v", got, tc.want)
 			}
 		})

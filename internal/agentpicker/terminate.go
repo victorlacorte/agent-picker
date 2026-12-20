@@ -48,13 +48,14 @@ func (a *App) terminateCommand(ctx context.Context, args []string) int {
 	return 0
 }
 
-func (a *App) terminate(ctx context.Context, provider, pane string, pid int, identity string) error {
+func (a *App) terminate(ctx context.Context, providerName, pane string, pid int, identity string) error {
 	changed := errors.New("agent changed or is no longer in the foreground; reload the picker")
-	if pid <= 1 || identity == "" || providerLabel(provider) == "" {
+	provider, ok := providerFor(providerName)
+	if !ok || pid <= 1 || identity == "" {
 		return changed
 	}
 	// Re-run provider and pane validation, rather than trusting an old fzf row.
-	agents, err := a.Agents(ctx, provider)
+	agents, err := a.Agents(ctx, provider.name)
 	if err != nil {
 		return err
 	}
@@ -76,11 +77,7 @@ func (a *App) terminate(ctx context.Context, provider, pane string, pid int, ide
 	if !ok || !p.foreground() || p.identity() != identity {
 		return changed
 	}
-	if provider == "claude" {
-		if !a.claudeProcess(p) {
-			return changed
-		}
-	} else if !a.interactiveProcess(p, provider) {
+	if !provider.interactive(a, p) {
 		return changed
 	}
 	if err := ctx.Err(); err != nil {

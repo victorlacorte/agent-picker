@@ -13,35 +13,6 @@ type agentSnapshot struct {
 	now    time.Time
 }
 
-type providerAdapter struct {
-	name    string
-	label   string
-	collect func(*App, context.Context, *discoveryInventory) ([]Agent, error)
-}
-
-var providerAdapters = []providerAdapter{
-	{name: "claude", label: "Claude", collect: (*App).collectClaudeAgents},
-	{name: "codex", label: "Codex", collect: (*App).collectCodexAgents},
-	{name: "cursor", label: "Cursor", collect: (*App).collectCursorAgents},
-}
-
-func providerNames() []string {
-	names := make([]string, 0, len(providerAdapters))
-	for _, adapter := range providerAdapters {
-		names = append(names, adapter.name)
-	}
-	return names
-}
-
-func providerAdapterFor(name string) (providerAdapter, bool) {
-	for _, adapter := range providerAdapters {
-		if adapter.name == name {
-			return adapter, true
-		}
-	}
-	return providerAdapter{}, false
-}
-
 func (a *App) snapshot(ctx context.Context, provider string) (agentSnapshot, error) {
 	now := a.Clock.Now()
 	agents, err := a.collectAgents(ctx, provider)
@@ -59,25 +30,21 @@ func (a *App) Agents(ctx context.Context, provider string) ([]Agent, error) {
 
 // collectAgents fails if the processes or panes cannot be read, or a provider
 // cannot be configured, rather than reporting that there are no agents.
-func (a *App) collectAgents(ctx context.Context, provider string) ([]Agent, error) {
-	var adapters []providerAdapter
-	switch provider {
-	case "all":
-		adapters = providerAdapters
-	default:
-		if adapter, ok := providerAdapterFor(provider); ok {
-			adapters = []providerAdapter{adapter}
+func (a *App) collectAgents(ctx context.Context, name string) ([]Agent, error) {
+	selected := providers
+	if name != "all" {
+		only, ok := providerFor(name)
+		if !ok {
+			return nil, nil
 		}
-	}
-	if len(adapters) == 0 {
-		return nil, nil
+		selected = []provider{only}
 	}
 	inventory := a.startInventory(ctx)
-	results := make([][]Agent, len(adapters))
-	errs := make([]error, len(adapters))
+	results := make([][]Agent, len(selected))
+	errs := make([]error, len(selected))
 	var wg sync.WaitGroup
-	for i, adapter := range adapters {
-		wg.Go(func() { results[i], errs[i] = adapter.collect(a, ctx, inventory) })
+	for i, p := range selected {
+		wg.Go(func() { results[i], errs[i] = p.collect(a, ctx, inventory) })
 	}
 	wg.Wait()
 	if err := inventory.wait(); err != nil {
@@ -87,7 +54,10 @@ func (a *App) collectAgents(ctx context.Context, provider string) ([]Agent, erro
 		return nil, err
 	}
 	var agents []Agent
-	for _, result := range results {
+	for i, result := range results {
+		for j := range result {
+			result[j].Provider = selected[i].name
+		}
 		agents = append(agents, result...)
 	}
 	return agents, nil
@@ -112,13 +82,6 @@ func (a *App) PickerRows(ctx context.Context, provider string) error {
 	}
 	_, err = io.WriteString(a.Stdout, pickerRows(snapshot.agents, snapshot.now, a.Home))
 	return err
-}
-
-func providerLabel(provider string) string {
-	if adapter, ok := providerAdapterFor(provider); ok {
-		return adapter.label
-	}
-	return ""
 }
 
 func noAgentsMessage(provider string) string {

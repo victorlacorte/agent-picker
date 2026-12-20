@@ -45,6 +45,7 @@ func pickerRows(agents []Agent, now time.Time, home string) string {
 		locationWidth = max(locationWidth, utf8.RuneCountInString(agent.Location))
 		pathWidth = max(pathWidth, utf8.RuneCountInString(paths[i]))
 	}
+	providerWidth := providerColumnWidth()
 	var rows strings.Builder
 	for i, agent := range agents {
 		age := "-"
@@ -52,9 +53,9 @@ func pickerRows(agents []Agent, now time.Time, home string) string {
 			age = strconv.Itoa(ageMinutes(now, agent.Activity)) + "m"
 		}
 		status := agent.Status.String()
-		fmt.Fprintf(&rows, "%s\t%d\t%s\t%s\t%s\t%-6s\t\x1b[%sm%s\x1b[0m%s\t%5s\t%s\t%s\n",
+		fmt.Fprintf(&rows, "%s\t%d\t%s\t%s\t%s\t%s\t\x1b[%sm%s\x1b[0m%s\t%5s\t%s\t%s\n",
 			agent.Pane, agent.PID, agent.Provider, agent.Identity,
-			agent.Pane, agent.Provider,
+			agent.Pane, pad(agent.Provider, providerWidth),
 			statusColor(agent.Status), status, strings.Repeat(" ", statusWidth-len(status)), age,
 			pad(agent.Location, locationWidth), pad(paths[i], pathWidth))
 	}
@@ -63,6 +64,16 @@ func pickerRows(agents []Agent, now time.Time, home string) string {
 
 // statusWidth fits the longest status word.
 const statusWidth = len("unknown")
+
+// providerColumnWidth fits every provider's name, not only those listed, so that
+// the columns stay in place when a reload changes which providers have agents.
+func providerColumnWidth() int {
+	width := 0
+	for _, name := range providerNames() {
+		width = max(width, utf8.RuneCountInString(name))
+	}
+	return width
+}
 
 // statusColor returns the ANSI SGR color of a status in the picker.
 func statusColor(status Status) string {
