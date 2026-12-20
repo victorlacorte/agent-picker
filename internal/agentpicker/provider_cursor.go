@@ -28,7 +28,7 @@ var cursorInvocation = invocationRules{
 // launcher replaces argv[0] with the invoked path, so the reported command is
 // usually a link such as ~/.local/bin/agent, and the bundled executable is a
 // plain "node".
-func (a *App) collectCursorAgents(ctx context.Context, inventory *discoveryInventory) ([]Agent, error) {
+func (a *App) collectCursorAgents(ctx context.Context, prov provider, inventory *discoveryInventory) ([]Agent, error) {
 	processName, err := a.option(ctx, "@cursor_agent_process_name", "")
 	if err != nil {
 		return nil, err
@@ -65,7 +65,7 @@ func (a *App) collectCursorAgents(ctx context.Context, inventory *discoveryInven
 		return nil, nil
 	}
 	chatDir := filepath.Clean(cursorChatsDir(a.Home)) + string(filepath.Separator)
-	return a.collectByCommand(ctx, inventory, commandDiscovery{
+	return a.collectByCommand(ctx, prov, inventory, commandDiscovery{
 		matches: func(p process) bool {
 			for _, cursor := range installs {
 				if cursor.matches(p.command) {
@@ -74,8 +74,7 @@ func (a *App) collectCursorAgents(ctx context.Context, inventory *discoveryInven
 			}
 			return false
 		},
-		interactive: (*App).cursorProcess,
-		activityFile: func(path string) bool {
+		tracksActivity: func(path string) bool {
 			return strings.HasPrefix(path, chatDir) &&
 				(filepath.Base(path) == "store.db" || filepath.Base(path) == "store.db-wal")
 		},

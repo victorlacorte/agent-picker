@@ -25,7 +25,7 @@ var codexInvocation = invocationRules{
 	},
 }
 
-func (a *App) collectCodexAgents(ctx context.Context, inventory *discoveryInventory) ([]Agent, error) {
+func (a *App) collectCodexAgents(ctx context.Context, prov provider, inventory *discoveryInventory) ([]Agent, error) {
 	processName, err := a.option(ctx, "@codex_agent_process_name", "codex")
 	if err != nil {
 		return nil, err
@@ -37,10 +37,9 @@ func (a *App) collectCodexAgents(ctx context.Context, inventory *discoveryInvent
 
 	base := filepath.Base(processName)
 	rolloutDir := codexSessionsDir(a.Home) + string(filepath.Separator)
-	return a.collectByCommand(ctx, inventory, commandDiscovery{
-		matches:     func(p process) bool { return filepath.Base(p.command) == base },
-		interactive: (*App).codexProcess,
-		activityFile: func(path string) bool {
+	return a.collectByCommand(ctx, prov, inventory, commandDiscovery{
+		matches: func(p process) bool { return filepath.Base(p.command) == base },
+		tracksActivity: func(path string) bool {
 			name := filepath.Base(path)
 			return strings.HasPrefix(path, rolloutDir) &&
 				strings.HasPrefix(name, "rollout-") && filepath.Ext(name) == ".jsonl"

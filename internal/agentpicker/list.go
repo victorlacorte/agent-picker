@@ -44,7 +44,7 @@ func (a *App) collectAgents(ctx context.Context, name string) ([]Agent, error) {
 	errs := make([]error, len(selected))
 	var wg sync.WaitGroup
 	for i, p := range selected {
-		wg.Go(func() { results[i], errs[i] = p.collect(a, ctx, inventory) })
+		wg.Go(func() { results[i], errs[i] = p.collect(a, ctx, p, inventory) })
 	}
 	wg.Wait()
 	if err := inventory.wait(); err != nil {

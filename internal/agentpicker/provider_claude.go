@@ -71,9 +71,9 @@ func (record claudeRecord) statusUpdated() time.Time {
 	return time.UnixMilli(milliseconds)
 }
 
-// The Claude adapter retains behavior adapted from
+// The Claude provider retains behavior adapted from
 // craftzdog/tmux-claude-session-manager. See THIRD_PARTY_NOTICES.md.
-func (a *App) collectClaudeAgents(ctx context.Context, inventory *discoveryInventory) ([]Agent, error) {
+func (a *App) collectClaudeAgents(ctx context.Context, prov provider, inventory *discoveryInventory) ([]Agent, error) {
 	config := os.Getenv("CLAUDE_CONFIG_DIR")
 	if config == "" {
 		config = filepath.Join(a.Home, ".claude")
@@ -107,7 +107,7 @@ func (a *App) collectClaudeAgents(ctx context.Context, inventory *discoveryInven
 	leaders, _ := foregroundAgents(inventory, func(p process) bool {
 		record, ok := records[p.pid]
 		// A record older than this process belongs to an earlier use of the PID.
-		return ok && record.modified.Unix() >= p.started.Unix() && a.claudeProcess(p)
+		return ok && record.modified.Unix() >= p.started.Unix() && prov.interactive(a, p)
 	})
 	var agents []Agent
 	for tty, process := range leaders {

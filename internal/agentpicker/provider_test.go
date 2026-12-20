@@ -30,10 +30,23 @@ func TestPickerRowsAlignEveryProvider(t *testing.T) {
 	t.Cleanup(func() { providers = original })
 	providers = append(providers[:len(providers):len(providers)], provider{name: "longer-name"})
 
-	rows := pickerRows([]Agent{{Provider: "codex"}, {Provider: "longer-name"}}, time.Time{}, "")
+	// No listed agent has the longest name, which still sets the width, so the
+	// columns do not move when such an agent appears in a reload.
+	rows := pickerRows([]Agent{{Provider: "codex"}, {Provider: "claude"}}, time.Time{}, "")
 	for line := range strings.Lines(rows) {
 		if column := strings.Split(line, "\t")[5]; len(column) != len("longer-name") {
 			t.Errorf("provider column %q is not padded to the longest name", column)
 		}
+	}
+}
+
+func TestTerminateRejectsUnregisteredProvider(t *testing.T) {
+	r := &fakeRunner{}
+	app := newTestApp(r, &fakeClock{}, t.TempDir())
+	if err := app.terminate(t.Context(), "other", "%1", 100, strings.Repeat("a", 64)); err == nil {
+		t.Fatal("terminated an agent of an unregistered provider")
+	}
+	if commands := r.Commands(); len(commands) != 0 {
+		t.Fatalf("ran commands: %#v", commands)
 	}
 }

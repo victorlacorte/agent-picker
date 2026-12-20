@@ -116,7 +116,11 @@ func TestInteractiveInvocationModes(t *testing.T) {
 		{"claude", []string{""}, false},
 	} {
 		t.Run(tc.provider+"/"+strings.Join(tc.argv, " "), func(t *testing.T) {
-			if got := interactiveInvocation(rules[tc.provider], tc.argv); got != tc.want {
+			rules, ok := rules[tc.provider]
+			if !ok {
+				t.Fatalf("no invocation rules for %q", tc.provider)
+			}
+			if got := interactiveInvocation(rules, tc.argv); got != tc.want {
 				t.Fatalf("got %v want %v", got, tc.want)
 			}
 		})
@@ -156,7 +160,7 @@ func TestClaudeRejectsStaleAndUnrelatedRecords(t *testing.T) {
 			}
 			app := newTestApp(&fakeRunner{argv: map[int][]string{100: tc.argv}}, &fakeClock{}, home)
 			inv := &discoveryInventory{processes: map[int]process{100: p}, panes: map[string]pane{"ttys001": {ID: "%1"}}}
-			if got := mustCollect(t, app.collectClaudeAgents, inv); len(got) != tc.want {
+			if got := mustCollect(t, app, claudeProvider, inv); len(got) != tc.want {
 				t.Fatalf("agents=%#v", got)
 			}
 		})
@@ -203,7 +207,7 @@ func TestClaudeStatus(t *testing.T) {
 			}
 			app := newTestApp(&fakeRunner{argv: map[int][]string{100: {"claude"}}}, &fakeClock{}, home)
 			inv := &discoveryInventory{processes: map[int]process{100: foregroundProcess(100, 1, "claude")}, panes: map[string]pane{"ttys001": {ID: "%1"}}}
-			got := mustCollect(t, app.collectClaudeAgents, inv)
+			got := mustCollect(t, app, claudeProvider, inv)
 			if len(got) != 1 || got[0].Status != tc.status || !got[0].Activity.Equal(tc.activity) {
 				t.Fatalf("agents=%#v, want status %v and activity %v", got, tc.status, tc.activity)
 			}
@@ -253,7 +257,7 @@ func TestCursorLauncherDiscovery(t *testing.T) {
 			}
 			app := newTestApp(r, &fakeClock{}, home)
 			inv := &discoveryInventory{processes: map[int]process{100: foregroundProcess(100, 1, launcher)}, panes: map[string]pane{"ttys001": {ID: "%1"}}}
-			if got := mustCollect(t, app.collectCursorAgents, inv); len(got) != tc.want {
+			if got := mustCollect(t, app, cursorProvider, inv); len(got) != tc.want {
 				t.Fatalf("agents=%#v", got)
 			}
 		})
@@ -262,7 +266,7 @@ func TestCursorLauncherDiscovery(t *testing.T) {
 		r := &fakeRunner{paths: map[string]string{"agent": "/unrelated/bin/agent"}}
 		app := newTestApp(r, &fakeClock{}, t.TempDir())
 		inv := &discoveryInventory{processes: map[int]process{100: foregroundProcess(100, 1, "/unrelated/bin/agent")}, panes: map[string]pane{"ttys001": {ID: "%1"}}}
-		if got := mustCollect(t, app.collectCursorAgents, inv); len(got) != 0 {
+		if got := mustCollect(t, app, cursorProvider, inv); len(got) != 0 {
 			t.Fatalf("agents=%#v", got)
 		}
 	})
@@ -291,7 +295,7 @@ func TestCursorDiscoversBothInstallations(t *testing.T) {
 				panes:     map[string]pane{"ttys001": {ID: "%1"}, "ttys002": {ID: "%2"}},
 			}
 			app := newTestApp(r, &fakeClock{}, home)
-			got := mustCollect(t, app.collectCursorAgents, inv)
+			got := mustCollect(t, app, cursorProvider, inv)
 			want := []int{100, 200}
 			switch configured {
 			case "agent":
@@ -328,11 +332,11 @@ func TestCollectorsOmitHeadlessAndUnreadableProcesses(t *testing.T) {
 				}
 				app := newTestApp(r, &fakeClock{}, home)
 				inv := &discoveryInventory{processes: map[int]process{100: foregroundProcess(100, 1, command)}, panes: map[string]pane{"ttys001": {ID: "%1"}}}
-				collect := app.collectCodexAgents
+				collector := codexProvider
 				if provider == "cursor" {
-					collect = app.collectCursorAgents
+					collector = cursorProvider
 				}
-				if got := mustCollect(t, collect, inv); len(got) != 0 {
+				if got := mustCollect(t, app, collector, inv); len(got) != 0 {
 					t.Fatalf("agents=%#v", got)
 				}
 			})
@@ -389,7 +393,7 @@ func TestCursorActivityAcceptsOnlyDatabaseWrites(t *testing.T) {
 			}
 			app := newTestApp(r, &fakeClock{}, home)
 			inv := &discoveryInventory{processes: map[int]process{100: foregroundProcess(100, 1, launcher)}, panes: map[string]pane{"ttys001": {ID: "%1"}}}
-			got := mustCollect(t, app.collectCursorAgents, inv)
+			got := mustCollect(t, app, cursorProvider, inv)
 			if len(got) != 1 {
 				t.Fatalf("agents=%#v", got)
 			}
@@ -578,6 +582,7 @@ func TestTerminateCLIRejectsUnsafeTargets(t *testing.T) {
 		{}, {"-provider", "all"}, {"-provider", "codex", "-pane", "%1", "-pid", "-1", "-identity", strings.Repeat("a", 64)},
 		{"-provider", "codex", "-pane", "%1", "-pid", "1", "-identity", strings.Repeat("a", 64)},
 		{"-provider", "codex", "-pane", "%1", "-pid", "100", "-identity", "invalid"},
+		{"-provider", "other", "-pane", "%1", "-pid", "100", "-identity", strings.Repeat("a", 64)},
 	} {
 		r := &fakeRunner{}
 		app := newTestApp(r, &fakeClock{}, t.TempDir())

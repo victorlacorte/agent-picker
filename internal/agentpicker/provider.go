@@ -9,16 +9,18 @@ import (
 	"time"
 )
 
-// provider is one agent CLI that the picker supports. Everything specific to
-// one lives in its provider_NAME.go file; adding it to providers is enough for
-// the commands, usage text and picker to support it.
+// provider is one agent CLI that the picker supports. Its code lives in its
+// provider_NAME.go file, and adding it to providers is enough for the commands,
+// usage text and picker to support it. Tests and the fake CLI in the black-box
+// tests name the providers too.
 type provider struct {
 	// name identifies the provider in options and rows, and label in messages.
 	name, label string
-	// collect finds the provider's interactive agents. It prepares whatever does
-	// not need the inventory before waiting for it, and returns no error when the
-	// inventory failed. It leaves Agent.Provider for collectAgents to fill in.
-	collect func(*App, context.Context, *discoveryInventory) ([]Agent, error)
+	// collect finds the provider's interactive agents, and is given the provider
+	// itself. It prepares whatever does not need the inventory before waiting for
+	// it, and returns no error when the inventory failed. It leaves
+	// Agent.Provider for collectAgents to fill in.
+	collect func(*App, context.Context, provider, *discoveryInventory) ([]Agent, error)
 	// interactive reports whether a process runs the provider interactively. It
 	// reads the arguments again on every call, since terminate relies on it right
 	// before signalling.
@@ -26,7 +28,9 @@ type provider struct {
 }
 
 // providers lists every provider, in the order that usage text shows them.
-// Collectors must not refer to it: Go rejects that as an initialization cycle.
+// Neither collectors nor interactive checks may refer to it or to their own
+// provider value, which Go rejects as an initialization cycle. That is why
+// collect is given its provider.
 var providers = []provider{claudeProvider, codexProvider, cursorProvider}
 
 func providerNames() []string {
@@ -56,21 +60,20 @@ func providerLabel(name string) string {
 type commandDiscovery struct {
 	// matches reports whether a process runs the provider's command at all.
 	matches func(process) bool
-	// interactive is the provider's own interactive check.
-	interactive func(*App, process) bool
-	// activityFile reports whether an open file tells when the agent was active.
-	activityFile func(path string) bool
+	// tracksActivity reports whether the modification time of an open file
+	// tells when the agent was last active.
+	tracksActivity func(path string) bool
 }
 
 // collectByCommand collects the agents of a provider that keeps no record of
 // its running processes. The inventory must have been read.
-func (a *App) collectByCommand(ctx context.Context, inventory *discoveryInventory, discovery commandDiscovery) []Agent {
+func (a *App) collectByCommand(ctx context.Context, prov provider, inventory *discoveryInventory, discovery commandDiscovery) []Agent {
 	leaders, owners := foregroundAgents(inventory, discovery.matches)
-	activity := a.openFileMTimes(ctx, owners, discovery.activityFile)
+	activity := a.openFileMTimes(ctx, owners, discovery.tracksActivity)
 	agents := make([]Agent, 0, len(leaders))
 	for _, tty := range slices.Sorted(maps.Keys(leaders)) {
 		process, pane := leaders[tty], inventory.panes[tty]
-		if !discovery.interactive(a, process) {
+		if !prov.interactive(a, process) {
 			continue
 		}
 		agents = append(agents, Agent{

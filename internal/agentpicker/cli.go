@@ -177,8 +177,9 @@ func failureMessage(ctx context.Context, err error) string {
 	return "agent-picker: " + err.Error()
 }
 
-func validProvider(provider string) bool {
-	return provider == "all" || providerLabel(provider) != ""
+func validProvider(name string) bool {
+	_, ok := providerFor(name)
+	return name == "all" || ok
 }
 
 func (a *App) printUsage() {

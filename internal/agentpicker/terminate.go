@@ -30,7 +30,7 @@ func (a *App) terminateCommand(ctx context.Context, args []string) int {
 	}
 	paneNumber, paneErr := strconv.Atoi(strings.TrimPrefix(*pane, "%"))
 	decoded, identityErr := hex.DecodeString(*identity)
-	if providerLabel(*provider) == "" || *pid <= 1 || !strings.HasPrefix(*pane, "%") || paneErr != nil || paneNumber < 0 ||
+	if _, ok := providerFor(*provider); !ok || *pid <= 1 || !strings.HasPrefix(*pane, "%") || paneErr != nil || paneNumber < 0 ||
 		identityErr != nil || len(decoded) != 32 || flags.NArg() != 0 {
 		fmt.Fprintln(a.Stderr, "agent-picker terminate: provider, pane, positive PID, and process identity are required")
 		flags.Usage()

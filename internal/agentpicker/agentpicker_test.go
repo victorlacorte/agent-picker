@@ -1160,9 +1160,9 @@ func mustAgents(t *testing.T, app *App, provider string) []Agent {
 	return agents
 }
 
-func mustCollect(t *testing.T, collect func(context.Context, *discoveryInventory) ([]Agent, error), inventory *discoveryInventory) []Agent {
+func mustCollect(t *testing.T, app *App, p provider, inventory *discoveryInventory) []Agent {
 	t.Helper()
-	agents, err := collect(t.Context(), inventory)
+	agents, err := p.collect(app, t.Context(), p, inventory)
 	if err != nil {
 		t.Fatal(err)
 	}
