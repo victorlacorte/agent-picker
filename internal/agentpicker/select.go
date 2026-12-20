@@ -4,17 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"strconv"
 	"strings"
 	"time"
 )
-
-type discoveryResult struct {
-	empty bool
-	err   error
-}
 
 // pickerClient returns the tmux client that opened the popup, and whether
 // select runs inside one.
@@ -52,69 +46,37 @@ func (a *App) fzfArgs(ctx context.Context, provider string) ([]string, error) {
 	return append(args, extra...), nil
 }
 
-// Select runs the picker. It returns nil when the user jumps to an agent,
-// cancels, or there are no agents to pick from. It discovers agents itself,
-// even after popup has, so that its rows are fresh.
-func (a *App) Select(ctx context.Context, provider string) error {
+// Select runs the picker on the rows that popup left in a tmux buffer. It
+// returns nil when the user jumps to an agent or cancels. The rows are complete
+// before fzf starts, so that the picker does not first appear empty.
+func (a *App) Select(ctx context.Context, provider, buffer string) error {
 	args, err := a.fzfArgs(ctx, provider)
 	if err != nil {
 		return err
 	}
-
-	// fzf starts while discovery runs. Discovery stops fzf if it fails or finds
-	// no agents, and fzf exiting first stops discovery.
-	discoveryCtx, cancelDiscovery := context.WithCancel(ctx)
-	defer cancelDiscovery()
-	reader, writer := io.Pipe()
-	result := make(chan discoveryResult, 1)
-	go func() {
-		snapshot, err := a.snapshot(discoveryCtx, provider)
-		switch {
-		case discoveryCtx.Err() != nil:
-			_ = writer.CloseWithError(discoveryCtx.Err())
-			result <- discoveryResult{}
-		case err != nil:
-			_ = writer.CloseWithError(err)
-			result <- discoveryResult{err: err}
-			cancelDiscovery()
-		case len(snapshot.agents) == 0:
-			_ = writer.Close()
-			result <- discoveryResult{empty: true}
-			cancelDiscovery()
-		default:
-			_, writeErr := io.WriteString(writer, pickerRows(snapshot.agents, snapshot.now, a.Home))
-			_ = writer.CloseWithError(writeErr)
-			result <- discoveryResult{}
-		}
-	}()
-
-	// Checked while discovery runs, so that it does not delay the picker.
-	if a.fzfClosesWhenEmpty(discoveryCtx) {
+	rows, err := a.takeRows(ctx, buffer)
+	if err != nil {
+		return err
+	}
+	if a.fzfClosesWhenEmpty(ctx) {
 		args = append([]string{closeWhenEmptyBinding}, args...)
 	}
-	selected, fzfErr := a.Runner.Run(discoveryCtx, Command{
-		Name: "fzf", Args: args, Input: reader, Stderr: a.Stderr,
+	selected, err := a.Runner.Run(ctx, Command{
+		Name: "fzf", Args: args, Input: strings.NewReader(rows), Stderr: a.Stderr,
 		Env: map[string]string{
 			"FZF_DEFAULT_OPTS": "", "AGENT_PICKER": a.Executable,
 			"AGENT_PICKER_PROVIDER": provider,
 		},
 	})
-	cancelDiscovery()
-	_ = reader.CloseWithError(context.Canceled)
-	discovery := <-result
 	switch {
 	case ctx.Err() != nil:
 		return ctx.Err()
-	case discovery.err != nil:
-		return discovery.err
-	case discovery.empty:
-		return a.notify(ctx, noAgentsMessage(provider))
-	case fzfErr != nil:
+	case err != nil:
 		// fzf exits 1 when nothing matches the query, and 130 when cancelled.
-		if code, ok := exitCode(fzfErr); ok && (code == 1 || code == 130) {
+		if code, ok := exitCode(err); ok && (code == 1 || code == 130) {
 			return nil
 		}
-		return fmt.Errorf("fzf failed: %w", fzfErr)
+		return fmt.Errorf("fzf failed: %w", err)
 	}
 
 	selected = trimLine(selected)
@@ -181,16 +143,6 @@ func (a *App) jump(ctx context.Context, pane string) error {
 		}
 	}
 	return nil
-}
-
-// notify tells the user something that is not an error. In the popup, which
-// closes as soon as select exits, that takes a tmux message.
-func (a *App) notify(ctx context.Context, message string) error {
-	if client, inPopup := pickerClient(); inPopup {
-		return a.displayMessage(ctx, client, message)
-	}
-	_, err := fmt.Fprintln(a.Stderr, message)
-	return err
 }
 
 // displayMessage shows a message in tmux. It still tries briefly after ctx is

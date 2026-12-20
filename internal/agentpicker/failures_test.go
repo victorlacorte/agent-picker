@@ -1,7 +1,6 @@
 package agentpicker
 
 import (
-	"context"
 	"errors"
 	"io"
 	"slices"
@@ -122,7 +121,7 @@ func TestSelectFailures(t *testing.T) {
 		fzfErr   error
 		want     string // empty when select succeeds
 	}{
-		{name: "discovery", fail: map[string]string{"ps -Ao": "ps: denied"}, want: "agent-picker: list processes: ps: denied"},
+		{name: "missing rows", fail: map[string]string{"tmux save-buffer": "no buffer rows"}, want: "agent-picker: read picker rows: no buffer rows"},
 		{name: "missing fzf", missing: "fzf", want: "agent-picker: fzf is required"},
 		{name: "fzf option", fail: map[string]string{"tmux show-option -gqv @agent_fzf_options": "lost server"}, want: "agent-picker: read tmux option @agent_fzf_options: lost server"},
 		{name: "fzf error", fzfErr: exitStatus(2), want: "agent-picker: fzf failed: exit status 2"},
@@ -143,7 +142,7 @@ func TestSelectFailures(t *testing.T) {
 				if tt.missing != "" {
 					runner.available[tt.missing] = false
 				}
-				code, _, stderr := runMain(t, runner, "select")
+				code, _, stderr := runMain(t, runner, "select", "-buffer", "rows")
 				shown := messages(runner)
 				switch {
 				case tt.want == "":
@@ -167,59 +166,11 @@ func TestSelectFailures(t *testing.T) {
 	}
 }
 
-func TestSelectDiscoveryFailureStopsFZF(t *testing.T) {
-	t.Setenv("AGENT_PICKER_CLIENT", "origin")
-	fzfStopped := make(chan struct{})
-	runner := &fakeRunner{available: map[string]bool{"tmux": true, "fzf": true}}
-	runner.handleCtx = func(ctx context.Context, command Command) (string, error) {
-		switch command.Name {
-		case "ps":
-			return "", exitStatus(1)
-		case "fzf":
-			<-ctx.Done()
-			close(fzfStopped)
-			return "", exitStatus(-1)
-		}
-		return "", nil
-	}
-	code, _, _ := runMain(t, runner, "select")
-	select {
-	case <-fzfStopped:
-	default:
-		t.Fatal("fzf was not stopped")
-	}
-	if shown := messages(runner); code != exitReported || len(shown) != 1 || shown[0] != "agent-picker: list processes: exit status 1" {
-		t.Fatalf("code=%d messages=%q", code, shown)
-	}
-}
-
-func TestSelectNoAgents(t *testing.T) {
-	for _, inPopup := range []bool{true, false} {
-		t.Run("popup="+strconv.FormatBool(inPopup), func(t *testing.T) {
-			if inPopup {
-				t.Setenv("AGENT_PICKER_CLIENT", "origin")
-			}
-			// fzf is stopped once discovery finds nothing, which is not a failure.
-			runner := failingRunner(nil, "", exitStatus(-1))
-			runner.available["codex"] = false
-			code, _, stderr := runMain(t, runner, "select", "-provider", "codex")
-			want := "agent-picker: no running Codex agents found"
-			shown := messages(runner)
-			if inPopup && (code != 0 || stderr != "" || len(shown) != 1 || shown[0] != want) {
-				t.Fatalf("popup: code=%d stderr=%q messages=%q", code, stderr, shown)
-			}
-			if !inPopup && (code != 0 || stderr != want+"\n" || len(shown) != 0) {
-				t.Fatalf("command line: code=%d stderr=%q messages=%q", code, stderr, shown)
-			}
-		})
-	}
-}
-
 func TestSelectUndeliverableMessage(t *testing.T) {
 	t.Setenv("AGENT_PICKER_CLIENT", "origin")
-	runner := failingRunner(map[string]string{"ps -Ao": "ps: denied", "tmux display-message -c": "can't find client: origin"}, "", nil)
-	code, _, stderr := runMain(t, runner, "select")
-	want := "agent-picker: list processes: ps: denied\nagent-picker: show tmux message: can't find client: origin\n"
+	runner := failingRunner(map[string]string{"tmux save-buffer": "no buffer rows", "tmux display-message -c": "can't find client: origin"}, "", nil)
+	code, _, stderr := runMain(t, runner, "select", "-buffer", "rows")
+	want := "agent-picker: read picker rows: no buffer rows\nagent-picker: show tmux message: can't find client: origin\n"
 	if code != exitFailure || stderr != want {
 		t.Fatalf("code=%d stderr=%q", code, stderr)
 	}
@@ -255,6 +206,8 @@ func TestPopupFailures(t *testing.T) {
 			messages: []string{"agent-picker: list processes: ps: denied"}},
 		{name: "discovery without client", fail: map[string]string{"ps -Ao": "ps: denied"},
 			code: exitFailure, stderr: "agent-picker: list processes: ps: denied\n"},
+		{name: "store rows", client: "origin", fail: map[string]string{"tmux load-buffer": "lost server"},
+			messages: []string{"agent-picker: store picker rows: lost server"}},
 		{name: "missing fzf", client: "origin", missing: "fzf", messages: []string{"agent-picker: fzf is required"}},
 		{name: "missing fzf without client", missing: "fzf", code: exitFailure, stderr: "agent-picker: fzf is required\n"},
 		{name: "no agents undeliverable", client: "origin", missing: "codex", fail: map[string]string{"tmux display-message": "no client"},
@@ -290,6 +243,12 @@ func TestPopupFailures(t *testing.T) {
 			shown := messages(runner)
 			if code != tt.code || stderr != tt.stderr || strings.Join(shown, "\n") != strings.Join(tt.messages, "\n") {
 				t.Fatalf("code=%d stderr=%q messages=%q", code, stderr, shown)
+			}
+			// The rows must not outlive the popup, however it ended.
+			commands := runner.Commands()
+			opened := countCommandPrefix(commands, "tmux", "display-popup")
+			if deleted := countCommandPrefix(commands, "tmux", "delete-buffer -b agent-picker-"); deleted != opened {
+				t.Fatalf("opened %d popups but deleted %d buffers:\n%s", opened, deleted, commandLines(commands))
 			}
 		})
 	}
@@ -350,7 +309,7 @@ func TestPickerClosesWhenEmptyOnlyWithSupportingFZF(t *testing.T) {
 		t.Run(tt.version, func(t *testing.T) {
 			runner := failingRunner(nil, "", exitStatus(130))
 			runner.fzfVersion = tt.version
-			if code, _, stderr := runMain(t, runner, "select"); code != 0 {
+			if code, _, stderr := runMain(t, runner, "select", "-buffer", "rows"); code != 0 {
 				t.Fatalf("code=%d stderr=%q", code, stderr)
 			}
 			var picker []string

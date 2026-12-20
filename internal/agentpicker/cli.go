@@ -43,6 +43,10 @@ func (a *App) Main(ctx context.Context, args []string) int {
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	flags.SetOutput(a.Stderr)
 	provider := flags.String("provider", "all", "provider to show ("+providerUsage+")")
+	buffer := ""
+	if command == "select" {
+		flags.StringVar(&buffer, "buffer", "", "tmux `buffer` that holds the rows to show")
+	}
 	flags.Usage = func() { a.printCommandUsage(command, flags) }
 	if err := flags.Parse(args[1:]); err != nil {
 		// flag has already printed the error and the usage.
@@ -76,7 +80,12 @@ func (a *App) Main(ctx context.Context, args []string) int {
 			flags.Usage()
 			return exitUsage
 		}
-		return a.selectCommand(ctx, *provider)
+		if buffer == "" {
+			fmt.Fprintln(a.Stderr, "agent-picker select: -buffer is required")
+			flags.Usage()
+			return exitUsage
+		}
+		return a.selectCommand(ctx, *provider, buffer)
 	case "list", "rows":
 		if len(positionals) != 0 {
 			fmt.Fprintf(a.Stderr, "agent-picker %s: unexpected argument %q\n", command, positionals[0])
@@ -142,8 +151,8 @@ func (a *App) popupCommand(ctx context.Context, provider, client string) int {
 
 // selectCommand shows failures in tmux when it runs in the popup, which closes
 // as soon as select exits.
-func (a *App) selectCommand(ctx context.Context, provider string) int {
-	err := a.Select(ctx, provider)
+func (a *App) selectCommand(ctx context.Context, provider, buffer string) int {
+	err := a.Select(ctx, provider, buffer)
 	if err == nil {
 		return 0
 	}
@@ -178,7 +187,7 @@ func (a *App) printUsage() {
 	fmt.Fprintf(a.Stderr, "  agent-picker list [-provider %s]\n", providerUsage)
 	fmt.Fprintln(a.Stderr, "  agent-picker version")
 	fmt.Fprintln(a.Stderr, "Used by the picker itself:")
-	fmt.Fprintf(a.Stderr, "  agent-picker select [-provider %s]\n", providerUsage)
+	fmt.Fprintf(a.Stderr, "  agent-picker select [-provider %s] -buffer BUFFER\n", providerUsage)
 	fmt.Fprintf(a.Stderr, "  agent-picker rows [-provider %s]\n", providerUsage)
 	fmt.Fprintln(a.Stderr, "  agent-picker terminate -provider PROVIDER -pane PANE -pid PID -identity IDENTITY")
 }
@@ -187,6 +196,8 @@ func (a *App) printCommandUsage(command string, flags *flag.FlagSet) {
 	switch command {
 	case "popup":
 		fmt.Fprintf(a.Stderr, "Usage: agent-picker popup [-provider %s] [TMUX_CLIENT]\n", providerUsage)
+	case "select":
+		fmt.Fprintf(a.Stderr, "Usage: agent-picker select [-provider %s] -buffer BUFFER\n", providerUsage)
 	default:
 		fmt.Fprintf(a.Stderr, "Usage: agent-picker %s [-provider %s]\n", command, providerUsage)
 	}
