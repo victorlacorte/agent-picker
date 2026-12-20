@@ -113,6 +113,7 @@ func (RealClock) Sleep(ctx context.Context, d time.Duration) error {
 type App struct {
 	Runner     Runner
 	FS         FileSystem
+	Processes  processTable
 	Clock      Clock
 	Home       string
 	Executable string
@@ -126,6 +127,7 @@ func NewApp() *App {
 	return &App{
 		Runner:     OSRunner{},
 		FS:         OSFileSystem{},
+		Processes:  systemProcesses(OSRunner{}),
 		Clock:      RealClock{},
 		Home:       home,
 		Executable: executable,
@@ -135,15 +137,15 @@ func NewApp() *App {
 }
 
 func (a *App) run(ctx context.Context, name string, args ...string) (string, error) {
-	return a.runCommand(ctx, Command{Name: name, Args: args})
+	return runCommand(ctx, a.Runner, Command{Name: name, Args: args})
 }
 
 // runCommand runs a command whose standard error is not shown to the user, and
 // keeps that output in the error so that failures can be explained.
-func (a *App) runCommand(ctx context.Context, command Command) (string, error) {
+func runCommand(ctx context.Context, runner Runner, command Command) (string, error) {
 	var stderr strings.Builder
 	command.Stderr = &stderr
-	out, err := a.Runner.Run(ctx, command)
+	out, err := runner.Run(ctx, command)
 	if err != nil {
 		return out, &commandError{detail: strings.TrimSpace(stderr.String()), err: err}
 	}
