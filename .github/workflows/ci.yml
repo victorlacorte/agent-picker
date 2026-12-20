@@ -29,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # minimum: the newest patch of the minor version in go.mod's go line.
+        # minimum: exactly the version in go.mod's go line, the oldest supported.
         # stable: the newest Go release, which builds the release binaries.
         # macOS runs the darwin-only code, such as process_args_darwin.go.
         # Testing the minimum Go there too would mostly repeat the Linux run.
@@ -49,7 +49,6 @@ jobs:
         with:
           go-version: ${{ matrix.go == 'stable' && 'stable' || '' }}
           go-version-file: ${{ matrix.go == 'minimum' && 'go.mod' || '' }}
-          go-version-file-latest-patch: ${{ matrix.go == 'minimum' }}
           # The module has no dependencies, so there is no go.sum to key on.
           cache-dependency-path: go.mod
 
