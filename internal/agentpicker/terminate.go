@@ -86,10 +86,29 @@ func (a *App) terminate(ctx context.Context, provider, pane string, pid int, ide
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	tty := p.tty
+	modes := a.resetModes(ctx, tty)
+	// Resetting the modes took a moment, so check once more that this is still
+	// the same foreground process. If not, the terminal is no longer the agent's
+	// and its modes must not come back.
+	p, ok, err = a.readProcess(ctx, pid)
+	if err != nil {
+		a.restoreModes(ctx, tty, modes)
+		return err
+	}
+	if !ok || !p.foreground() || p.identity() != identity {
+		return changed
+	}
 	if err := a.Runner.Terminate(pid); err != nil {
+		a.restoreModes(ctx, tty, modes)
 		return fmt.Errorf("could not terminate process: %w", err)
 	}
-	return a.waitForExit(ctx, pid, identity)
+	if err := a.waitForExit(ctx, pid, identity); err != nil {
+		a.restoreModes(ctx, tty, modes)
+		return err
+	}
+	a.showCursor(ctx, tty)
+	return nil
 }
 
 // Exiting after SIGTERM.
