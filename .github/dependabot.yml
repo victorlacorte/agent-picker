@@ -1,9 +1,10 @@
 version: 2
 updates:
   # Keeps the SHA-pinned actions current. The golangci-lint, govulncheck and
-  # GoReleaser versions pinned inside the workflows are updated by hand.
+  # GoReleaser versions pinned in the workflows and local actions are updated by hand.
   - package-ecosystem: github-actions
-    directory: /
+    # / covers only the workflows, so local actions need their own entry.
+    directories: [/, /.github/actions/*]
     schedule:
       interval: weekly
     groups:

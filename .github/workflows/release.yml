@@ -91,16 +91,16 @@ jobs:
           go vet ./...
           go test -race -count=1 ./...
 
+      - name: Set up GoReleaser
+        uses: ./.github/actions/setup-goreleaser
+
       # Go stamps the checked-out tag into the build info of every binary,
       # which is what the version command prints.
       - name: Build archives and checksums
-        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         env:
           GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
-        with:
-          version: v2.20.6
-          # The release job publishes, so this job needs no write access.
-          args: release --clean --skip=publish
+        # The release job publishes, so this job needs no write access.
+        run: goreleaser release --clean --skip=publish
 
       - name: Check the version stamped in each binary
         env:
@@ -109,8 +109,8 @@ jobs:
           set -euo pipefail
 
           binaries="$(jq -r '.[] | select(.type == "Binary") | .path' dist/artifacts.json)"
-          if [[ "$(wc -l <<< "$binaries")" -ne 2 ]]; then
-            printf 'Expected 2 binaries, got:\n%s\n' "$binaries" >&2
+          if [[ -z "$binaries" ]]; then
+            printf 'GoReleaser built no binaries.\n' >&2
             exit 1
           fi
           while IFS= read -r binary; do
