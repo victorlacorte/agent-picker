@@ -5,18 +5,17 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
-	"unicode"
 )
-
-const processFormat = "pid=,ppid=,pgid=,tpgid=,tty=,stat=,lstart=,comm="
 
 type process struct {
 	pid, ppid, pgid, tpgid int
 	tty, state, command    string
 	started                time.Time
+	// startTicks is the exact start in clock ticks since boot, or 0 if only
+	// started is known. Unlike started, it does not move with the system clock.
+	startTicks int64
 }
 
 func (p process) foreground() bool {
@@ -29,63 +28,30 @@ func (p process) identity() string {
 	if p.started.IsZero() {
 		return ""
 	}
+	start := p.started.Unix()
+	if p.startTicks != 0 {
+		start = p.startTicks
+	}
 	sum := sha256.Sum256(fmt.Appendf(nil, "%d\x00%d\x00%d\x00%s\x00%s\x00%d",
-		p.pid, p.ppid, p.pgid, p.tty, p.command, p.started.Unix()))
+		p.pid, p.ppid, p.pgid, p.tty, p.command, start))
 	return hex.EncodeToString(sum[:])
 }
 
 func (a *App) processInventory(ctx context.Context) (map[int]process, error) {
-	out, err := a.ps(ctx, "-Ao", processFormat)
+	processes, err := a.Processes.all(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list processes: %w", err)
 	}
-	return parseProcesses(out), nil
+	return processes, nil
 }
 
 // readProcess samples one process. It reports false if the process is gone.
 func (a *App) readProcess(ctx context.Context, pid int) (process, bool, error) {
-	out, err := a.ps(ctx, "-p", strconv.Itoa(pid), "-o", processFormat)
+	p, ok, err := a.Processes.one(ctx, pid)
 	if err != nil {
-		// ps exits 1 without output when no process matches.
-		if code, ok := exitCode(err); ok && code == 1 && strings.TrimSpace(out) == "" {
-			return process{}, false, nil
-		}
 		return process{}, false, fmt.Errorf("inspect process %d: %w", pid, err)
 	}
-	p, ok := parseProcesses(out)[pid]
 	return p, ok, nil
-}
-
-func (a *App) ps(ctx context.Context, args ...string) (string, error) {
-	return a.runCommand(ctx, Command{Name: "ps", Args: args, Env: map[string]string{"LC_ALL": "C", "TZ": "UTC"}})
-}
-
-func parseProcesses(out string) map[int]process {
-	processes := make(map[int]process)
-	for line := range strings.SplitSeq(out, "\n") {
-		fields := strings.Fields(line)
-		if len(fields) < 12 {
-			continue
-		}
-		pid, e1 := strconv.Atoi(fields[0])
-		ppid, e2 := strconv.Atoi(fields[1])
-		pgid, e3 := strconv.Atoi(fields[2])
-		tpgid, e4 := strconv.Atoi(fields[3])
-		started, e5 := time.Parse("Mon Jan 2 15:04:05 2006", strings.Join(fields[6:11], " "))
-		if e1 != nil || e2 != nil || e3 != nil || e4 != nil || e5 != nil {
-			continue
-		}
-		// Keep embedded spaces in executable paths after the metadata columns.
-		command := line
-		for range 11 {
-			command = strings.TrimLeftFunc(command, unicode.IsSpace)
-			command = command[strings.IndexFunc(command, unicode.IsSpace):]
-		}
-		processes[pid] = process{pid: pid, ppid: ppid, pgid: pgid, tpgid: tpgid,
-			tty: strings.TrimPrefix(fields[4], "/dev/"), state: fields[5],
-			started: started, command: strings.TrimLeftFunc(command, unicode.IsSpace)}
-	}
-	return processes
 }
 
 // foregroundAgents finds the agent in the foreground job of each pane tty. It

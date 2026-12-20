@@ -146,7 +146,7 @@ func (c *fakeClock) Sleep(ctx context.Context, d time.Duration) error {
 }
 
 func newTestApp(runner *fakeRunner, clock *fakeClock, home string) *App {
-	return &App{Runner: runner, FS: OSFileSystem{}, Clock: clock, Home: home, Executable: "/bin/agent picker"}
+	return &App{Runner: runner, FS: OSFileSystem{}, Processes: psProcesses{runner: runner}, Clock: clock, Home: home, Executable: "/bin/agent picker"}
 }
 
 // installCursor mirrors a real Cursor CLI installation, where the launcher on

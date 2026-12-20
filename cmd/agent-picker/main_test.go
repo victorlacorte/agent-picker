@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"debug/buildinfo"
 	"errors"
 	"fmt"
@@ -43,15 +44,14 @@ func runTests(m *testing.M) int {
 func TestPopupBlackBoxWithExplicitCommand(t *testing.T) {
 	tmp := t.TempDir()
 	binary := pickerBinary
-	aliasTools(t, tmp, "tmux", "fzf", "ps", "codex")
-	agent := startAgentHelper(t, filepath.Join(tmp, "codex"))
+	aliasTools(t, tmp, "tmux", "fzf", "codex")
+	agent := startAgent(t, filepath.Join(tmp, "codex"))
 	log := filepath.Join(tmp, "tmux.log")
 	command := exec.Command(binary, "popup", "blackbox")
 	command.Env = append(os.Environ(),
 		"PATH="+tmp+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"AGENT_PICKER_TEST_LOG="+log,
-		fmt.Sprintf("AGENT_PICKER_TEST_CODEX_PID=%d", agent),
-		"AGENT_PICKER_TEST_PANES=/dev/ttys002\t%2\tcodex-two\tcodex-two:1.1\t/tmp/Codex Path\n",
+		"AGENT_PICKER_TEST_PANES="+agent.tty+"\t%2\tcodex-two\tcodex-two:1.1\t/tmp/Codex Path\n",
 	)
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("run picker: %v\n%s", err, output)
@@ -103,17 +103,20 @@ func TestFailuresBlackBox(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tmp := t.TempDir()
-			aliasTools(t, tmp, "tmux", "ps", "codex")
+			aliasTools(t, tmp, "tmux", "codex")
+			linkPS(t, tmp)
 			if tt.fzf {
 				aliasTools(t, tmp, "fzf")
 			}
-			env := []string{
-				// Only the fakes are on PATH.
-				"PATH=" + tmp, "AGENT_PICKER_TEST_LOG=" + filepath.Join(tmp, "tmux.log"),
-				"AGENT_PICKER_TEST_PANES=/dev/ttys002\t%2\twork\twork:1.0\t/project\n",
-			}
+			_, terminal := openPTY(t)
+			tty := terminal.Name()
 			if tt.agent {
-				env = append(env, fmt.Sprintf("AGENT_PICKER_TEST_CODEX_PID=%d", startAgentHelper(t, filepath.Join(tmp, "codex"))))
+				tty = startAgent(t, filepath.Join(tmp, "codex")).tty
+			}
+			env := []string{
+				// Only the fakes and ps are on PATH.
+				"PATH=" + tmp, "AGENT_PICKER_TEST_LOG=" + filepath.Join(tmp, "tmux.log"),
+				"AGENT_PICKER_TEST_PANES=" + tty + "\t%2\twork\twork:1.0\t/project\n",
 			}
 			log := filepath.Join(tmp, "tmux.log")
 			command := exec.Command(pickerBinary, tt.args...)
@@ -145,7 +148,7 @@ func TestFailuresBlackBox(t *testing.T) {
 func TestListBlackBoxWithProviderAliases(t *testing.T) {
 	tmp := t.TempDir()
 	binary := pickerBinary
-	aliasTools(t, tmp, "tmux", "fzf", "ps", "lsof", "jq", "codex", "claude")
+	aliasTools(t, tmp, "tmux", "fzf", "lsof", "jq", "codex", "claude")
 	cursorVersion := filepath.Join(tmp, "share", "cursor-agent", "versions", "x")
 	cursorBinary := filepath.Join(cursorVersion, "cursor-agent")
 	if err := os.MkdirAll(cursorVersion, 0o755); err != nil {
@@ -158,16 +161,15 @@ func TestListBlackBoxWithProviderAliases(t *testing.T) {
 	if err := os.WriteFile(cursorBinary, contents, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(cursorBinary, filepath.Join(tmp, "cursor-agent")); err != nil {
+	cursorLauncher := filepath.Join(tmp, "cursor-agent")
+	if err := os.Symlink(cursorBinary, cursorLauncher); err != nil {
 		t.Fatal(err)
 	}
-	resolvedCursorVersion, err := filepath.EvalSymlinks(cursorVersion)
-	if err != nil {
-		t.Fatal(err)
-	}
-	claudePID := startAgentHelper(t, filepath.Join(tmp, "claude"))
-	codexPID := startAgentHelper(t, filepath.Join(tmp, "codex"))
-	cursorPID := startAgentHelper(t, cursorBinary)
+	claude := startAgent(t, filepath.Join(tmp, "claude"))
+	codex := startAgent(t, filepath.Join(tmp, "codex"))
+	// Like the real one, it only shows the link it was started through.
+	cursor := startAgent(t, cursorLauncher)
+	claudePID, codexPID, cursorPID := claude.Process.Pid, codex.Process.Pid, cursor.Process.Pid
 
 	claudeHome := filepath.Join(tmp, "claude home")
 	codexHome := filepath.Join(tmp, "codex home")
@@ -194,12 +196,10 @@ func TestListBlackBoxWithProviderAliases(t *testing.T) {
 		"PATH="+tmp+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"HOME="+tmp, "CLAUDE_CONFIG_DIR="+claudeHome, "CODEX_HOME="+codexHome,
 		"CURSOR_CONFIG_DIR="+filepath.Join(tmp, ".cursor"),
-		"AGENT_PICKER_TEST_PANES=/dev/ttys001\t%1\twork\twork:1.1\t/tmp/Claude Path\n/dev/ttys002\t%2\tcodex-two\tcodex-two:1.1\t/tmp/Codex Path\n/dev/ttys003\t%3\tcursor-three\tcursor-three:1.1\t/tmp/Cursor Path\n",
+		"AGENT_PICKER_TEST_PANES="+claude.tty+"\t%1\twork\twork:1.1\t/tmp/Claude Path\n"+
+			codex.tty+"\t%2\tcodex-two\tcodex-two:1.1\t/tmp/Codex Path\n"+
+			cursor.tty+"\t%3\tcursor-three\tcursor-three:1.1\t/tmp/Cursor Path\n",
 		fmt.Sprintf("AGENT_PICKER_TEST_LSOF=p%d\nn%s\np%d\nn%s\n", codexPID, rollout, cursorPID, chat),
-		fmt.Sprintf("AGENT_PICKER_TEST_CLAUDE_PID=%d", claudePID),
-		fmt.Sprintf("AGENT_PICKER_TEST_CODEX_PID=%d", codexPID),
-		fmt.Sprintf("AGENT_PICKER_TEST_CURSOR_PID=%d", cursorPID),
-		"AGENT_PICKER_TEST_CURSOR_PROCESS="+filepath.Join(resolvedCursorVersion, "node"),
 	)
 	output, err := command.CombinedOutput()
 	if err != nil {
@@ -217,29 +217,52 @@ func TestListBlackBoxWithProviderAliases(t *testing.T) {
 	}
 }
 
-func startAgentHelper(t *testing.T, executable string) int {
-	return startAgentProcess(t, executable).Process.Pid
+type agent struct {
+	*exec.Cmd
+	tty string
 }
 
-func startAgentProcess(t *testing.T, executable string) *exec.Cmd {
+// startAgent runs a fake agent in the foreground of its own terminal, as in a
+// tmux pane. The picker finds it through the system's real process table.
+func startAgent(t *testing.T, executable string) agent {
 	t.Helper()
+	master, terminal := openPTY(t)
 	cmd := exec.Command(executable)
 	cmd.Env = append(os.Environ(), "AGENT_PICKER_TEST_AGENT=1")
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = terminal, terminal, terminal
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
-	return cmd
+	// Linux shows no arguments for a process until the kernel has finished
+	// setting it up, which can be after Start returns.
+	if line, err := bufio.NewReader(master).ReadString('\n'); err != nil || strings.TrimSpace(line) != "ready" {
+		t.Fatalf("agent did not start: %q %v", line, err)
+	}
+	return agent{Cmd: cmd, tty: terminal.Name()}
+}
+
+// linkPS puts the system's ps in directory, for platforms that read processes
+// with it.
+func linkPS(t *testing.T, directory string) {
+	t.Helper()
+	ps, err := exec.LookPath("ps")
+	if err != nil {
+		return // Linux does not need it.
+	}
+	if err := os.Symlink(ps, filepath.Join(directory, "ps")); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestTerminateBlackBoxRechecksIdentityAndSignalsFixture(t *testing.T) {
 	tmp := t.TempDir()
 	binary := pickerBinary
-	aliasTools(t, tmp, "tmux", "ps", "lsof", "codex")
-	agent := startAgentProcess(t, filepath.Join(tmp, "codex"))
+	aliasTools(t, tmp, "tmux", "lsof", "codex")
+	agent := startAgent(t, filepath.Join(tmp, "codex"))
 	env := append(os.Environ(), "PATH="+tmp+string(os.PathListSeparator)+os.Getenv("PATH"),
-		fmt.Sprintf("AGENT_PICKER_TEST_CODEX_PID=%d", agent.Process.Pid),
-		"AGENT_PICKER_TEST_PANES=/dev/ttys002\t%2\twork\twork:1.0\t/project\n")
+		"AGENT_PICKER_TEST_PANES="+agent.tty+"\t%2\twork\twork:1.0\t/project\n")
 	list := exec.Command(binary, "rows", "-provider", "codex")
 	list.Env = env
 	output, err := list.CombinedOutput()
@@ -251,8 +274,9 @@ func TestTerminateBlackBoxRechecksIdentityAndSignalsFixture(t *testing.T) {
 		t.Fatalf("unexpected row: %q", output)
 	}
 	args := []string{"terminate", "-provider", fields[2], "-pane", fields[0], "-pid", fields[1], "-identity", fields[3]}
-	stale := exec.Command(binary, args...)
-	stale.Env = append(append([]string{}, env...), "AGENT_PICKER_TEST_STARTED=Mon Jan 2 12:00:01 2006")
+	staleArgs := append(args[:len(args)-1:len(args)-1], strings.Repeat("a", 64))
+	stale := exec.Command(binary, staleArgs...)
+	stale.Env = env
 	if output, err := stale.CombinedOutput(); err == nil || !strings.Contains(string(output), "agent changed") {
 		t.Fatalf("stale identity: %v\n%s", err, output)
 	}
