@@ -12,8 +12,7 @@ nothing to wrap, and no hooks or daemon to set up.
 
 - macOS or Linux
 - tmux 3.2 or newer
-- [fzf](https://github.com/junegunn/fzf), ideally 0.46 or newer. Older versions
-  leave an empty picker open after you terminate the last agent.
+- [fzf](https://github.com/junegunn/fzf)
 - Optional: `lsof`, to show when Codex and Cursor agents were last active
 
 ## Install
@@ -50,11 +49,13 @@ path in the binding.
 
 Press `prefix u` to open the picker.
 
-| Key      | Action                                  |
-| -------- | --------------------------------------- |
-| `enter`  | Jump to the agent's pane                |
-| `ctrl-x` | Terminate the agent and reload the list |
-| `esc`    | Close the picker                        |
+| Key     | Action                   |
+| ------- | ------------------------ |
+| `enter` | Jump to the agent's pane |
+| `esc`   | Close the picker         |
+
+To stop an agent, jump to it and exit it as you normally would, so that it can
+save its conversation and restore your terminal.
 
 Type to filter the list. Agents are sorted by how much they need you, then by
 the most recent activity:
@@ -153,8 +154,8 @@ other commands in the usage message are internal to the picker.
 
 agent-picker matches processes to tmux panes by terminal, and keeps the ones in
 the foreground. It leaves out runs that are not interactive, such as
-`claude -p` and `codex exec`. It only reads the state of your agents, and never
-writes to their files.
+`claude -p` and `codex exec`. It only reads the state of your agents: it never
+writes to their files or sends them signals.
 
 - **Claude** agents are matched to the records that Claude Code keeps in
   `~/.claude/sessions`, or under `CLAUDE_CONFIG_DIR`.
@@ -164,24 +165,13 @@ writes to their files.
   comes from the chat databases in `~/.cursor/chats`, or under
   `CURSOR_CONFIG_DIR` or `XDG_CONFIG_HOME`.
 
-### Terminating agents
-
-A list can be out of date by the time you press `ctrl-x`, and the system can
-give an old process ID to a new process. So agent-picker finds the agent again
-and checks that its pane, start time, command, parent process and terminal are
-the same. If anything changed, it refuses and tells you.
-
-It then sends SIGTERM to that one process and waits up to 2 seconds for it to
-exit. It never sends SIGKILL: an agent that is still running stays in the list,
-and a tmux message says so.
-
 ## Limitations
 
 - Only agents on the current tmux server are found. Agents in a container or
   over SSH are not, even if you see them in a local pane.
 - Suspended agents and agents in the background of a shell are not listed.
 - If several unrelated agents run in the foreground of one pane, none of them is
-  listed, because it is unclear which one to act on.
+  listed, because it is unclear which one to show.
 - From a key binding, agent-picker sees the environment of the tmux server. If
   you set `CLAUDE_CONFIG_DIR` or `CODEX_HOME` only in your shell, also set it in
   tmux with `set-environment -g`. The `codex` and Cursor executables must be on

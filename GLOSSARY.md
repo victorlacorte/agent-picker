@@ -1,6 +1,6 @@
 # Agent Picker
 
-Finds the coding agents running across tmux panes, and lets the user jump to or terminate one.
+Finds the coding agents running across tmux panes, and lets the user jump to one.
 
 ## Language
 
