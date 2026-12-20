@@ -1,4 +1,6 @@
 name: Release
+# Without this, GitHub titles the run with the tagged commit's subject.
+run-name: Release ${{ github.ref_name }}
 
 # Pushing an annotated version tag on a main commit is the release request:
 #
