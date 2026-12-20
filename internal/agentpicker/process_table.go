@@ -13,8 +13,6 @@ import (
 type processTable interface {
 	// all returns at least every process that has a terminal, by PID.
 	all(context.Context) (map[int]process, error)
-	// one samples a single process. It reports false if the process is gone.
-	one(context.Context, int) (process, bool, error)
 }
 
 // psProcesses reads processes with ps. It needs tpgid and lstart, which are
@@ -29,19 +27,6 @@ func (t psProcesses) all(ctx context.Context) (map[int]process, error) {
 		return nil, err
 	}
 	return parseProcesses(out), nil
-}
-
-func (t psProcesses) one(ctx context.Context, pid int) (process, bool, error) {
-	out, err := t.ps(ctx, "-p", strconv.Itoa(pid), "-o", processFormat)
-	if err != nil {
-		// ps exits 1 without output when no process matches.
-		if code, ok := exitCode(err); ok && code == 1 && strings.TrimSpace(out) == "" {
-			return process{}, false, nil
-		}
-		return process{}, false, err
-	}
-	p, ok := parseProcesses(out)[pid]
-	return p, ok, nil
 }
 
 func (t psProcesses) ps(ctx context.Context, args ...string) (string, error) {

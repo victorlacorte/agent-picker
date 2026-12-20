@@ -10,7 +10,7 @@ import (
 
 var cursorProvider = provider{
 	name: "cursor", label: "Cursor",
-	collect: (*App).collectCursorAgents, interactive: (*App).cursorProcess,
+	collect: (*App).collectCursorAgents,
 }
 
 var cursorInvocation = invocationRules{
@@ -28,7 +28,7 @@ var cursorInvocation = invocationRules{
 // launcher replaces argv[0] with the invoked path, so the reported command is
 // usually a link such as ~/.local/bin/agent, and the bundled executable is a
 // plain "node".
-func (a *App) collectCursorAgents(ctx context.Context, prov provider, inventory *discoveryInventory) ([]Agent, error) {
+func (a *App) collectCursorAgents(ctx context.Context, inventory *discoveryInventory) ([]Agent, error) {
 	processName, err := a.option(ctx, "@cursor_agent_process_name", "")
 	if err != nil {
 		return nil, err
@@ -65,7 +65,8 @@ func (a *App) collectCursorAgents(ctx context.Context, prov provider, inventory 
 		return nil, nil
 	}
 	chatDir := filepath.Clean(cursorChatsDir(a.Home)) + string(filepath.Separator)
-	return a.collectByCommand(ctx, prov, inventory, commandDiscovery{
+	return a.collectByCommand(ctx, inventory, commandDiscovery{
+		interactive: (*App).cursorProcess,
 		matches: func(p process) bool {
 			for _, cursor := range installs {
 				if cursor.matches(p.command) {

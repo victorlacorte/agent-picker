@@ -11,7 +11,6 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 )
 
 func TestMain(m *testing.M) {
@@ -253,53 +252,6 @@ func linkPS(t *testing.T, directory string) {
 	}
 	if err := os.Symlink(ps, filepath.Join(directory, "ps")); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestTerminateBlackBoxRechecksIdentityAndSignalsFixture(t *testing.T) {
-	tmp := t.TempDir()
-	binary := pickerBinary
-	aliasTools(t, tmp, "tmux", "lsof", "codex")
-	agent := startAgent(t, filepath.Join(tmp, "codex"))
-	env := append(os.Environ(), "PATH="+tmp+string(os.PathListSeparator)+os.Getenv("PATH"),
-		"AGENT_PICKER_TEST_PANES="+agent.tty+"\t%2\twork\twork:1.0\t/project\n")
-	list := exec.Command(binary, "rows", "-provider", "codex")
-	list.Env = env
-	output, err := list.CombinedOutput()
-	if err != nil {
-		t.Fatalf("list: %v\n%s", err, output)
-	}
-	fields := strings.Split(strings.TrimSuffix(string(output), "\n"), "\t")
-	if len(fields) != 10 {
-		t.Fatalf("unexpected row: %q", output)
-	}
-	args := []string{"terminate", "-provider", fields[2], "-pane", fields[0], "-pid", fields[1], "-identity", fields[3]}
-	staleArgs := append(args[:len(args)-1:len(args)-1], strings.Repeat("a", 64))
-	stale := exec.Command(binary, staleArgs...)
-	stale.Env = env
-	if output, err := stale.CombinedOutput(); err == nil || !strings.Contains(string(output), "agent changed") {
-		t.Fatalf("stale identity: %v\n%s", err, output)
-	}
-	if err := agent.Process.Signal(syscall.Signal(0)); err != nil {
-		t.Fatalf("stale identity signalled fixture: %v", err)
-	}
-	// Reap the fixture as soon as it exits, as its shell would, since
-	// terminate waits for it to be gone.
-	done := make(chan error, 1)
-	go func() { done <- agent.Wait() }()
-	terminate := exec.Command(binary, args...)
-	terminate.Env = env
-	if output, err := terminate.CombinedOutput(); err != nil {
-		t.Fatalf("terminate: %v\n%s", err, output)
-	}
-	select {
-	case err := <-done:
-		var exit *exec.ExitError
-		if !errors.As(err, &exit) || exit.Sys().(syscall.WaitStatus).Signal() != syscall.SIGTERM {
-			t.Fatalf("fixture did not receive SIGTERM: %v", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("fixture did not exit")
 	}
 }
 

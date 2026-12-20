@@ -4,12 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -50,22 +48,6 @@ func (t procfsProcesses) all(ctx context.Context) (map[int]process, error) {
 		}
 	}
 	return processes, nil
-}
-
-func (t procfsProcesses) one(ctx context.Context, pid int) (process, bool, error) {
-	if err := ctx.Err(); err != nil {
-		return process{}, false, err
-	}
-	boot, err := t.bootTime()
-	if err != nil {
-		return process{}, false, err
-	}
-	p, err := t.read(pid, boot)
-	// A process that exits while its files are read gives ESRCH.
-	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH) {
-		return process{}, false, nil
-	}
-	return p, err == nil, err
 }
 
 func (t procfsProcesses) read(pid int, boot time.Time) (process, error) {
@@ -137,8 +119,7 @@ func parseProcStat(stat string, boot time.Time) (process, error) {
 	return process{
 		pid: pid, ppid: ppid, pgid: pgid, tpgid: tpgid,
 		tty: ttyName(uint32(device)), state: fields[0], command: stat[open+1 : end],
-		started:    boot.Add(time.Duration(ticks) * (time.Second / clockTicks)),
-		startTicks: ticks,
+		started: boot.Add(time.Duration(ticks) * (time.Second / clockTicks)),
 	}, nil
 }
 

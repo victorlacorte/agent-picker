@@ -44,7 +44,7 @@ func (a *App) collectAgents(ctx context.Context, name string) ([]Agent, error) {
 	errs := make([]error, len(selected))
 	var wg sync.WaitGroup
 	for i, p := range selected {
-		wg.Go(func() { results[i], errs[i] = p.collect(a, ctx, p, inventory) })
+		wg.Go(func() { results[i], errs[i] = p.collect(a, ctx, inventory) })
 	}
 	wg.Wait()
 	if err := inventory.wait(); err != nil {
@@ -71,16 +71,6 @@ func (a *App) List(ctx context.Context, provider string) error {
 		return err
 	}
 	_, err = io.WriteString(a.Stdout, listRows(agents))
-	return err
-}
-
-// PickerRows writes the agents in the picker format, for fzf to reload.
-func (a *App) PickerRows(ctx context.Context, provider string) error {
-	snapshot, err := a.snapshot(ctx, provider)
-	if err != nil {
-		return err
-	}
-	_, err = io.WriteString(a.Stdout, pickerRows(snapshot.agents, snapshot.now, a.Home))
 	return err
 }
 

@@ -13,7 +13,7 @@ import (
 
 var claudeProvider = provider{
 	name: "claude", label: "Claude",
-	collect: (*App).collectClaudeAgents, interactive: (*App).claudeProcess,
+	collect: (*App).collectClaudeAgents,
 }
 
 var claudeInvocation = invocationRules{
@@ -73,7 +73,7 @@ func (record claudeRecord) statusUpdated() time.Time {
 
 // The Claude provider retains behavior adapted from
 // craftzdog/tmux-claude-session-manager. See THIRD_PARTY_NOTICES.md.
-func (a *App) collectClaudeAgents(ctx context.Context, prov provider, inventory *discoveryInventory) ([]Agent, error) {
+func (a *App) collectClaudeAgents(ctx context.Context, inventory *discoveryInventory) ([]Agent, error) {
 	config := os.Getenv("CLAUDE_CONFIG_DIR")
 	if config == "" {
 		config = filepath.Join(a.Home, ".claude")
@@ -107,7 +107,7 @@ func (a *App) collectClaudeAgents(ctx context.Context, prov provider, inventory 
 	leaders, _ := foregroundAgents(inventory, func(p process) bool {
 		record, ok := records[p.pid]
 		// A record older than this process belongs to an earlier use of the PID.
-		return ok && record.modified.Unix() >= p.started.Unix() && prov.interactive(a, p)
+		return ok && record.modified.Unix() >= p.started.Unix() && a.claudeProcess(p)
 	})
 	var agents []Agent
 	for tty, process := range leaders {
@@ -117,7 +117,7 @@ func (a *App) collectClaudeAgents(ctx context.Context, prov provider, inventory 
 			activity = a.transcriptMTime(config, record.SessionID)
 		}
 		agents = append(agents, Agent{
-			Pane: pane.ID, PID: process.pid, Identity: process.identity(),
+			Pane: pane.ID, PID: process.pid,
 			Status: record.status(), Activity: activity,
 			Location: pane.Location, Path: record.CWD,
 		})

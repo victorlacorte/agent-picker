@@ -2,8 +2,6 @@ package agentpicker
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"strings"
 	"time"
@@ -13,9 +11,6 @@ type process struct {
 	pid, ppid, pgid, tpgid int
 	tty, state, command    string
 	started                time.Time
-	// startTicks is the exact start in clock ticks since boot, or 0 if only
-	// started is known. Unlike started, it does not move with the system clock.
-	startTicks int64
 }
 
 func (p process) foreground() bool {
@@ -24,34 +19,12 @@ func (p process) foreground() bool {
 		!strings.ContainsAny(p.state, "TtXZ") && !p.started.IsZero()
 }
 
-func (p process) identity() string {
-	if p.started.IsZero() {
-		return ""
-	}
-	start := p.started.Unix()
-	if p.startTicks != 0 {
-		start = p.startTicks
-	}
-	sum := sha256.Sum256(fmt.Appendf(nil, "%d\x00%d\x00%d\x00%s\x00%s\x00%d",
-		p.pid, p.ppid, p.pgid, p.tty, p.command, start))
-	return hex.EncodeToString(sum[:])
-}
-
 func (a *App) processInventory(ctx context.Context) (map[int]process, error) {
 	processes, err := a.Processes.all(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list processes: %w", err)
 	}
 	return processes, nil
-}
-
-// readProcess samples one process. It reports false if the process is gone.
-func (a *App) readProcess(ctx context.Context, pid int) (process, bool, error) {
-	p, ok, err := a.Processes.one(ctx, pid)
-	if err != nil {
-		return process{}, false, fmt.Errorf("inspect process %d: %w", pid, err)
-	}
-	return p, ok, nil
 }
 
 // foregroundAgents finds the agent in the foreground job of each pane tty. It
