@@ -708,6 +708,9 @@ func TestCLICommandsAndProviders(t *testing.T) {
 					stdout, stderr := &strings.Builder{}, &strings.Builder{}
 					app.Stdout, app.Stderr = stdout, stderr
 					args := []string{command, dash, provider}
+					if command == "select" {
+						args = append(args, "-buffer", "rows")
+					}
 					if command == "popup" {
 						args = append(args, "client-one")
 					}
@@ -803,6 +806,8 @@ func TestCLIMalformedInput(t *testing.T) {
 		{name: "missing flag value", args: []string{"select", "-provider"}, want: "flag needs an argument"},
 		{name: "invalid provider", args: []string{"list", "--provider", "other"}, want: "invalid provider"},
 		{name: "select positional", args: []string{"select", "client"}, want: "unexpected argument"},
+		{name: "select without buffer", args: []string{"select"}, want: "-buffer is required"},
+		{name: "buffer for list", args: []string{"list", "-buffer", "rows"}, want: "flag provided but not defined"},
 		{name: "list positional", args: []string{"list", "client"}, want: "unexpected argument"},
 		{name: "multiple clients", args: []string{"popup", "one", "two"}, want: "at most one"},
 		{name: "flag after client", args: []string{"popup", "client", "-provider", "codex"}, want: "at most one"},
@@ -873,7 +878,7 @@ func TestSelectionNavigationAndCancellation(t *testing.T) {
 			}
 			app := newTestApp(runner, &fakeClock{now: time.Now()}, t.TempDir())
 			app.Stdout, app.Stderr = &strings.Builder{}, &strings.Builder{}
-			if err := app.Select(t.Context(), "codex"); err != nil {
+			if err := app.Select(t.Context(), "codex", "rows"); err != nil {
 				t.Fatal(err)
 			}
 			calls := commandLines(runner.Commands())
@@ -889,104 +894,11 @@ func TestSelectionNavigationAndCancellation(t *testing.T) {
 	}
 }
 
-func TestSelectionStartsFZFBeforeDiscoveryCompletes(t *testing.T) {
-	discoveryStarted := make(chan struct{})
-	fzfStarted := make(chan struct{})
-	releaseDiscovery := make(chan struct{})
-	runner := &fakeRunner{available: map[string]bool{"tmux": true, "fzf": true}}
-	var discoveryOnce, fzfOnce sync.Once
-	runner.handleCtx = func(ctx context.Context, command Command) (string, error) {
-		switch command.Name {
-		case "ps":
-			discoveryOnce.Do(func() { close(discoveryStarted) })
-			select {
-			case <-releaseDiscovery:
-				return "", nil
-			case <-ctx.Done():
-				return "", ctx.Err()
-			}
-		case "fzf":
-			fzfOnce.Do(func() { close(fzfStarted) })
-			_, err := io.ReadAll(command.Input)
-			return "", err
-		}
-		return "", nil
-	}
-	app := newTestApp(runner, &fakeClock{now: time.Now()}, t.TempDir())
-	app.Stderr = &strings.Builder{}
-	done := make(chan struct{})
-	go func() {
-		if err := app.Select(t.Context(), "claude"); err != nil {
-			t.Error(err)
-		}
-		close(done)
-	}()
-
-	for name, started := range map[string]<-chan struct{}{"fzf": fzfStarted, "discovery": discoveryStarted} {
-		select {
-		case <-started:
-		case <-time.After(time.Second):
-			t.Fatalf("%s did not start", name)
-		}
-	}
-	select {
-	case <-done:
-		t.Fatal("selection finished before blocked discovery was released")
-	default:
-	}
-	close(releaseDiscovery)
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("selection did not finish")
-	}
-}
-
-func TestSelectionEscapeCancelsBlockedDiscovery(t *testing.T) {
-	discoveryStarted := make(chan struct{})
-	discoveryStopped := make(chan struct{})
-	runner := &fakeRunner{available: map[string]bool{"tmux": true, "fzf": true}}
-	var startedOnce, stoppedOnce sync.Once
-	runner.handleCtx = func(ctx context.Context, command Command) (string, error) {
-		switch command.Name {
-		case "ps":
-			startedOnce.Do(func() { close(discoveryStarted) })
-			<-ctx.Done()
-			stoppedOnce.Do(func() { close(discoveryStopped) })
-			return "", ctx.Err()
-		case "fzf":
-			<-discoveryStarted
-			return "", nil
-		}
-		return "", nil
-	}
-	app := newTestApp(runner, &fakeClock{now: time.Now()}, t.TempDir())
-	app.Stderr = &strings.Builder{}
-	done := make(chan struct{})
-	go func() {
-		if err := app.Select(t.Context(), "claude"); err != nil {
-			t.Error(err)
-		}
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("selection leaked after escape")
-	}
-	select {
-	case <-discoveryStopped:
-	case <-time.After(time.Second):
-		t.Fatal("blocked discovery subprocess was not canceled")
-	}
-	if calls := commandLines(runner.Commands()); strings.Contains(calls, "no running Claude agents") {
-		t.Fatalf("escape was mistaken for an empty result:\n%s", calls)
-	}
-}
-
-func TestSelectionReceivesAlignedTSVRows(t *testing.T) {
+func TestPopupPassesAlignedTSVRowsToSelect(t *testing.T) {
 	runner := &fakeRunner{available: map[string]bool{"tmux": true, "fzf": true, "codex": true}}
 	collections := 0
+	buffers := make(map[string]string)
+	popupCommand := ""
 	runner.handle = func(command Command) (string, error) {
 		joined := strings.Join(command.Args, " ")
 		switch {
@@ -996,6 +908,15 @@ func TestSelectionReceivesAlignedTSVRows(t *testing.T) {
 		case command.Name == "tmux" && strings.HasPrefix(joined, "list-panes"):
 			return "/dev/ttys001\t%5\twork\twork:1.1\t/tmp/x\n" +
 				"/dev/ttys002\t%6\tcodex-long\tcodex-long:1.1\t/tmp/a much longer path\n", nil
+		case command.Name == "tmux" && command.Args[0] == "load-buffer":
+			rows, err := io.ReadAll(command.Input)
+			buffers[command.Args[2]] = string(rows)
+			return "", err
+		case command.Name == "tmux" && command.Args[0] == "save-buffer":
+			return buffers[command.Args[2]], nil
+		case command.Name == "tmux" && command.Args[0] == "display-popup":
+			popupCommand = command.Args[len(command.Args)-1]
+			return "", nil
 		case command.Name == "fzf":
 			if !strings.Contains(joined, "terminate -provider {3} -pane {1} -pid {2} -identity {4}") {
 				t.Fatalf("kill binding no longer targets the PID field: %s", joined)
@@ -1030,11 +951,22 @@ func TestSelectionReceivesAlignedTSVRows(t *testing.T) {
 	}
 	app := newTestApp(runner, &fakeClock{now: time.Now()}, t.TempDir())
 	app.Stdout, app.Stderr = &strings.Builder{}, &strings.Builder{}
-	if err := app.Select(t.Context(), "codex"); err != nil {
+	if err := app.Popup(t.Context(), "codex", ""); err != nil {
+		t.Fatal(err)
+	}
+	_, quoted, _ := strings.Cut(popupCommand, " -buffer ")
+	buffer := strings.Trim(quoted, "'")
+	if _, ok := buffers[buffer]; !ok || len(buffers) != 1 {
+		t.Fatalf("popup command %q does not name the stored buffer: %q", popupCommand, buffers)
+	}
+	if err := app.Select(t.Context(), "codex", buffer); err != nil {
 		t.Fatal(err)
 	}
 	if collections != 1 {
-		t.Fatalf("select collected agents %d times, want 1", collections)
+		t.Fatalf("popup and select collected agents %d times, want 1", collections)
+	}
+	if !hasCommand(runner.Commands(), "tmux", "save-buffer -b "+buffer+" - ; delete-buffer -b "+buffer) {
+		t.Fatalf("select did not delete the buffer:\n%s", commandLines(runner.Commands()))
 	}
 	calls := commandLines(runner.Commands())
 	for _, want := range []string{"tmux switch-client -t work", "tmux select-window -t %5", "tmux select-pane -t %5"} {
@@ -1067,7 +999,7 @@ func TestSelectionFZFOptions(t *testing.T) {
 	}
 	app := newTestApp(runner, &fakeClock{now: time.Now()}, t.TempDir())
 	app.Stdout, app.Stderr = &strings.Builder{}, &strings.Builder{}
-	if err := app.Select(t.Context(), "all"); err != nil {
+	if err := app.Select(t.Context(), "all", "rows"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -1155,48 +1087,6 @@ func TestPopupWithNoAgentsOnlyShowsMessage(t *testing.T) {
 				if strings.Contains(calls, unwanted) {
 					t.Fatalf("popup unexpectedly called %q:\n%s", unwanted, calls)
 				}
-			}
-		})
-	}
-}
-
-func TestEmptySelectClosesFZFAndMessagesOriginatingClient(t *testing.T) {
-	tests := []struct {
-		provider string
-		message  string
-	}{
-		{provider: "all", message: "agent-picker: no running agents found"},
-		{provider: "claude", message: "agent-picker: no running Claude agents found"},
-		{provider: "codex", message: "agent-picker: no running Codex agents found"},
-		{provider: "cursor", message: "agent-picker: no running Cursor agents found"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.provider, func(t *testing.T) {
-			t.Setenv("AGENT_PICKER_CLIENT", "origin-client")
-			runner := &fakeRunner{available: map[string]bool{
-				"tmux": true, "fzf": true, "codex": true, "cursor-agent": true,
-			}}
-			runner.handle = func(command Command) (string, error) {
-				if command.Name == "fzf" {
-					_, err := io.ReadAll(command.Input)
-					return "", err
-				}
-				return "", nil
-			}
-			app := newTestApp(runner, &fakeClock{}, t.TempDir())
-			app.Stderr = &strings.Builder{}
-			if err := app.Select(t.Context(), tt.provider); err != nil {
-				t.Fatal(err)
-			}
-			calls := commandLines(runner.Commands())
-			if !strings.Contains(calls, "tmux display-message -c origin-client "+tt.message) {
-				t.Fatalf("missing empty-state message:\n%s", calls)
-			}
-			if !hasCommandEnv(runner.Commands(), "fzf", "AGENT_PICKER_PROVIDER", tt.provider) {
-				t.Fatalf("empty select did not start fzf:\n%s", calls)
-			}
-			if strings.Contains(calls, "@agent_parent") || strings.Contains(calls, "set-option") {
-				t.Fatalf("empty select mutated or read global state:\n%s", calls)
 			}
 		})
 	}

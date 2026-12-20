@@ -18,7 +18,8 @@ type noAgentsError struct {
 func (e noAgentsError) Error() string { return noAgentsMessage(e.provider) }
 
 // Popup opens the picker in a tmux popup. It first checks everything that
-// select would, so that the popup does not open only to close at once.
+// select would, so that the popup does not open only to close at once, and then
+// passes select the rows it found.
 func (a *App) Popup(ctx context.Context, provider, client string) error {
 	if _, err := a.fzfArgs(ctx, provider); err != nil {
 		return err
@@ -31,16 +32,23 @@ func (a *App) Popup(ctx context.Context, provider, client string) error {
 	if err != nil {
 		return err
 	}
-	agents, err := a.Agents(ctx, provider)
+	snapshot, err := a.snapshot(ctx, provider)
 	if err != nil {
 		return err
 	}
-	if len(agents) == 0 {
+	if len(snapshot.agents) == 0 {
 		return noAgentsError{provider: provider}
 	}
 
+	buffer, err := a.storeRows(ctx, pickerRows(snapshot.agents, snapshot.now, a.Home))
+	if err != nil {
+		return err
+	}
+	// display-popup returns once the popup has closed.
+	defer a.discardRows(ctx, buffer)
+
 	command := "AGENT_PICKER_CLIENT=" + shellQuote(client) + " " +
-		shellQuote(a.Executable) + " select -provider " + shellQuote(provider)
+		shellQuote(a.Executable) + " select -provider " + shellQuote(provider) + " -buffer " + shellQuote(buffer)
 	args := []string{"display-popup"}
 	if client != "" {
 		args = append(args, "-c", client)

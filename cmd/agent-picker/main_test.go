@@ -97,7 +97,7 @@ func TestFailuresBlackBox(t *testing.T) {
 			code: 1, stderr: "agent-picker: fzf is required\n"},
 		{name: "popup with no agents", args: []string{"popup", "blackbox"}, fzf: true,
 			messages: "display-message -c blackbox agent-picker: no running agents found\n"},
-		{name: "select in popup without fzf", args: []string{"select"}, env: []string{"AGENT_PICKER_CLIENT=blackbox"},
+		{name: "select in popup without fzf", args: []string{"select", "-buffer", "rows"}, env: []string{"AGENT_PICKER_CLIENT=blackbox"},
 			code: 3, messages: "display-message -c blackbox agent-picker: fzf is required\n"},
 	}
 	for _, tt := range tests {
