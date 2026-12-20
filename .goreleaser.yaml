@@ -10,8 +10,7 @@ builds:
     binary: agent-picker
     env:
       - CGO_ENABLED=0
-    goos: [darwin, linux]
-    goarch: [amd64, arm64]
+    targets: [darwin_arm64, linux_amd64]
     # -trimpath and mod_timestamp make the binaries reproducible. No -X
     # ldflags: the version command reads the tag from the build info that Go
     # stamps from the checked-out tag.
