@@ -9,7 +9,7 @@ import (
 )
 
 type pane struct {
-	ID, Location, Path string
+	ID, Title, Location, Path string
 }
 
 // discoveryInventory holds the processes and tmux panes that every provider
@@ -36,7 +36,10 @@ func (inventory *discoveryInventory) wait() error {
 }
 
 func (a *App) panes(ctx context.Context) (map[string]pane, error) {
-	out, err := a.run(ctx, "tmux", "list-panes", "-a", "-F", "#{pane_tty}\t#{pane_id}\t#{session_name}\t#{session_name}:#{window_index}.#{pane_index}\t#{pane_current_path}")
+	// Strip field and record separators from application-controlled titles.
+	const format = "#{pane_tty}\t#{pane_id}\t#{s/[\t\r\n]/ /:pane_title}\t" +
+		"#{session_name}:#{window_index}.#{pane_index}\t#{pane_current_path}"
+	out, err := a.run(ctx, "tmux", "list-panes", "-a", "-F", format)
 	if err != nil {
 		return nil, fmt.Errorf("list tmux panes: %w", err)
 	}
@@ -47,7 +50,7 @@ func (a *App) panes(ctx context.Context) (map[string]pane, error) {
 			continue
 		}
 		tty := strings.TrimPrefix(fields[0], "/dev/")
-		panes[tty] = pane{ID: fields[1], Location: fields[3], Path: fields[4]}
+		panes[tty] = pane{ID: fields[1], Title: fields[2], Location: fields[3], Path: fields[4]}
 	}
 	return panes, nil
 }

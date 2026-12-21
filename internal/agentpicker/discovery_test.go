@@ -412,7 +412,7 @@ func TestListAndPickerRowsDescribeTheSameAgent(t *testing.T) {
 			return processLine(foregroundProcess(100, 1, "codex")), nil
 		}
 		if c.Name == "tmux" && c.Args[0] == "list-panes" {
-			return "/dev/ttys001\t%1\twork\twork:1.0\t/project\n", nil
+			return "/dev/ttys001\t%1\tcodex | Ready\twork:1.0\t/project\n", nil
 		}
 		return "", nil
 	}
@@ -424,7 +424,7 @@ func TestListAndPickerRowsDescribeTheSameAgent(t *testing.T) {
 		t.Fatalf("list: exit=%d", code)
 	}
 	list := strings.Split(strings.TrimSuffix(output.String(), "\n"), "\t")
-	if want := []string{"%1", "100", "codex", "unknown", "", "work:1.0", "/project"}; !reflect.DeepEqual(list, want) {
+	if want := []string{"%1", "100", "codex", "idle", "", "work:1.0", "/project"}; !reflect.DeepEqual(list, want) {
 		t.Fatalf("list=%#v, want %#v", list, want)
 	}
 	agents, err := app.Agents(t.Context(), "codex")
@@ -432,7 +432,7 @@ func TestListAndPickerRowsDescribeTheSameAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	picker := strings.Split(strings.TrimSuffix(pickerRows(agents, time.Time{}, ""), "\n"), "\t")
-	if len(picker) != 6 || picker[0] != list[0] || strings.TrimSpace(picker[1]) != list[2] {
+	if len(picker) != 6 || picker[0] != list[0] || strings.TrimSpace(picker[1]) != list[2] || !strings.Contains(picker[2], list[3]) {
 		t.Fatalf("picker=%#v", picker)
 	}
 }
