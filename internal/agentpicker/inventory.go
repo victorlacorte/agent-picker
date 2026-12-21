@@ -35,8 +35,6 @@ func (inventory *discoveryInventory) wait() error {
 	return errors.Join(inventory.processErr, inventory.paneErr)
 }
 
-// panes maps each tmux pane's TTY to the pane. The list-panes format is derived
-// from craftzdog/tmux-claude-hatch. See THIRD_PARTY_NOTICES.md.
 func (a *App) panes(ctx context.Context) (map[string]pane, error) {
 	out, err := a.run(ctx, "tmux", "list-panes", "-a", "-F", "#{pane_tty}\t#{pane_id}\t#{session_name}\t#{session_name}:#{window_index}.#{pane_index}\t#{pane_current_path}")
 	if err != nil {

@@ -71,9 +71,6 @@ func (record claudeRecord) statusUpdated() time.Time {
 	return time.UnixMilli(milliseconds)
 }
 
-// collectClaudeAgents matches Claude Code's own records to running processes.
-// The transcript lookup in transcriptMTime is derived from
-// craftzdog/tmux-claude-hatch. See THIRD_PARTY_NOTICES.md.
 func (a *App) collectClaudeAgents(ctx context.Context, inventory *discoveryInventory) ([]Agent, error) {
 	config := os.Getenv("CLAUDE_CONFIG_DIR")
 	if config == "" {

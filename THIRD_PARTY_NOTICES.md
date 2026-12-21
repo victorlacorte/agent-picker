@@ -4,15 +4,8 @@
 
 agent-picker began as a port of the shell scripts in
 [craftzdog/tmux-claude-hatch](https://github.com/craftzdog/tmux-claude-hatch),
-which was then named `tmux-claude-session-manager`. These parts of
-`internal/agentpicker` are derived from it:
-
-- `select.go`: the fzf setup and the sequence of tmux commands that jumps to a
-  pane.
-- `inventory.go`: the `tmux list-panes` format.
-- `provider_claude.go`: the lookup of a Claude transcript's modification time.
-
-It is available under the MIT License:
+which was then named `tmux-claude-session-manager`. It is available under the
+MIT License:
 
 ```text
 MIT License
