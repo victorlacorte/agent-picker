@@ -39,7 +39,7 @@ go install github.com/victorlacorte/agent-picker/cmd/agent-picker@latest
 Then bind a key in `~/.tmux.conf`, and reload it:
 
 ```tmux
-bind-key u run-shell "agent-picker popup '#{client_name}'"
+bind-key u run-shell "agent-picker popup -client '#{client_name}'"
 ```
 
 tmux runs the binding with the `PATH` of its server, which can differ from your
@@ -87,17 +87,17 @@ and Cursor.
 ## Commands
 
 ```text
-agent-picker popup [-provider all|claude|codex|cursor] [TMUX_CLIENT]
+agent-picker popup [-provider all|claude|codex|cursor] [-client CLIENT]
 agent-picker list [-provider all|claude|codex|cursor]
 agent-picker version
 ```
 
-`popup` opens the picker. Pass `TMUX_CLIENT` in key bindings, so that the popup
-and any error message appear in the right terminal. To show a single provider,
-put the flag before the client:
+`popup` opens the picker. Pass `-client` in key bindings, so that the popup and
+any error message appear in the right terminal. To show a single provider, add
+`-provider`:
 
 ```tmux
-bind-key U run-shell "agent-picker popup -provider claude '#{client_name}'"
+bind-key U run-shell "agent-picker popup -provider claude -client '#{client_name}'"
 ```
 
 `list` prints one agent per line for use in scripts, in the same order as the

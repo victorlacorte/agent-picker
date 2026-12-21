@@ -233,7 +233,7 @@ func TestPopupFailures(t *testing.T) {
 			}
 			args := []string{"popup"}
 			if tt.client != "" {
-				args = append(args, tt.client)
+				args = append(args, "-client", tt.client)
 			}
 			code, _, stderr := runMain(t, runner, args...)
 			shown := messages(runner)

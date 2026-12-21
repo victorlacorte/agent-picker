@@ -699,7 +699,7 @@ func TestCLICommandsAndProviders(t *testing.T) {
 						args = append(args, "-buffer", "rows")
 					}
 					if command == "popup" {
-						args = append(args, "client-one")
+						args = append(args, "-client", "client-one")
 					}
 					if code := app.Main(t.Context(), args); code != 0 {
 						t.Fatalf("exit code %d; stderr:\n%s", code, stderr)
@@ -796,8 +796,10 @@ func TestCLIMalformedInput(t *testing.T) {
 		{name: "select without buffer", args: []string{"select"}, want: "-buffer is required"},
 		{name: "buffer for list", args: []string{"list", "-buffer", "rows"}, want: "flag provided but not defined"},
 		{name: "list positional", args: []string{"list", "client"}, want: "unexpected argument"},
-		{name: "multiple clients", args: []string{"popup", "one", "two"}, want: "at most one"},
-		{name: "flag after client", args: []string{"popup", "client", "-provider", "codex"}, want: "at most one"},
+		{name: "popup positional client", args: []string{"popup", "client"}, want: `unexpected argument "client" (use -client`},
+		{name: "popup positional after flags", args: []string{"popup", "-client", "one", "two"}, want: `unexpected argument "two"`},
+		{name: "missing client value", args: []string{"popup", "-client"}, want: "flag needs an argument"},
+		{name: "client for list", args: []string{"list", "-client", "client"}, want: "flag provided but not defined"},
 		{name: "removed list flag", args: []string{"popup", "--list"}, want: "flag provided but not defined"},
 		{name: "removed identities flag", args: []string{"list", "-identities"}, want: "flag provided but not defined"},
 		{name: "list positional", args: []string{"list", "client"}, want: "unexpected argument"},
@@ -1059,7 +1061,7 @@ func TestPopupWithNoAgentsOnlyShowsMessage(t *testing.T) {
 			args := []string{"popup", "-provider", "codex"}
 			wantMessage := "tmux display-message agent-picker: no running Codex agents found"
 			if client != "" {
-				args = append(args, client)
+				args = append(args, "-client", client)
 				wantMessage = "tmux display-message -c client-one agent-picker: no running Codex agents found"
 			}
 			code, _, stderr := runMain(t, runner, args...)

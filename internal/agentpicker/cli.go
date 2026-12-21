@@ -40,8 +40,11 @@ func (a *App) Main(ctx context.Context, args []string) int {
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	flags.SetOutput(a.Stderr)
 	provider := flags.String("provider", "all", "provider to show ("+providerUsage+")")
-	buffer := ""
-	if command == "select" {
+	client, buffer := "", ""
+	switch command {
+	case "popup":
+		flags.StringVar(&client, "client", "", "tmux `client` to show the popup and messages in (default chosen by tmux)")
+	case "select":
 		flags.StringVar(&buffer, "buffer", "", "tmux `buffer` that holds the rows to show")
 	}
 	flags.Usage = func() { a.printCommandUsage(command, flags) }
@@ -58,25 +61,21 @@ func (a *App) Main(ctx context.Context, args []string) int {
 		return exitUsage
 	}
 
-	positionals := flags.Args()
+	if flags.NArg() != 0 {
+		hint := ""
+		if command == "popup" {
+			// Release candidates took the client as an argument.
+			hint = " (use -client to set the tmux client)"
+		}
+		fmt.Fprintf(a.Stderr, "agent-picker %s: unexpected argument %q%s\n", command, flags.Arg(0), hint)
+		flags.Usage()
+		return exitUsage
+	}
+
 	switch command {
 	case "popup":
-		if len(positionals) > 1 {
-			fmt.Fprintln(a.Stderr, "agent-picker popup: expected at most one TMUX_CLIENT")
-			flags.Usage()
-			return exitUsage
-		}
-		client := ""
-		if len(positionals) == 1 {
-			client = positionals[0]
-		}
 		return a.popupCommand(ctx, *provider, client)
 	case "select":
-		if len(positionals) != 0 {
-			fmt.Fprintf(a.Stderr, "agent-picker select: unexpected argument %q\n", positionals[0])
-			flags.Usage()
-			return exitUsage
-		}
 		if buffer == "" {
 			fmt.Fprintln(a.Stderr, "agent-picker select: -buffer is required")
 			flags.Usage()
@@ -84,11 +83,6 @@ func (a *App) Main(ctx context.Context, args []string) int {
 		}
 		return a.selectCommand(ctx, *provider, buffer)
 	case "list":
-		if len(positionals) != 0 {
-			fmt.Fprintf(a.Stderr, "agent-picker list: unexpected argument %q\n", positionals[0])
-			flags.Usage()
-			return exitUsage
-		}
 		if err := a.List(ctx, *provider); err != nil {
 			fmt.Fprintln(a.Stderr, failureMessage(ctx, err))
 			return exitFailure
@@ -171,7 +165,7 @@ func validProvider(name string) bool {
 
 func (a *App) printUsage() {
 	fmt.Fprintln(a.Stderr, "Usage:")
-	fmt.Fprintf(a.Stderr, "  agent-picker popup [-provider %s] [TMUX_CLIENT]\n", providerUsage)
+	fmt.Fprintf(a.Stderr, "  agent-picker popup [-provider %s] [-client CLIENT]\n", providerUsage)
 	fmt.Fprintf(a.Stderr, "  agent-picker list [-provider %s]\n", providerUsage)
 	fmt.Fprintln(a.Stderr, "  agent-picker version")
 	fmt.Fprintln(a.Stderr, "Used by the picker itself:")
@@ -181,7 +175,7 @@ func (a *App) printUsage() {
 func (a *App) printCommandUsage(command string, flags *flag.FlagSet) {
 	switch command {
 	case "popup":
-		fmt.Fprintf(a.Stderr, "Usage: agent-picker popup [-provider %s] [TMUX_CLIENT]\n", providerUsage)
+		fmt.Fprintf(a.Stderr, "Usage: agent-picker popup [-provider %s] [-client CLIENT]\n", providerUsage)
 	case "select":
 		fmt.Fprintf(a.Stderr, "Usage: agent-picker select [-provider %s] -buffer BUFFER\n", providerUsage)
 	default:
