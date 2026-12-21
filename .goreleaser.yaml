@@ -21,6 +21,9 @@ builds:
 archives:
   - formats: [tar.gz]
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    # Listed because the defaults leave out THIRD_PARTY_NOTICES.md, which the
+    # license of the derived code requires in every copy.
+    files: [LICENSE, README.md, THIRD_PARTY_NOTICES.md]
 
 checksum:
   name_template: checksums.txt

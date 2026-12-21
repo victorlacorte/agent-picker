@@ -71,8 +71,6 @@ func (record claudeRecord) statusUpdated() time.Time {
 	return time.UnixMilli(milliseconds)
 }
 
-// The Claude provider retains behavior adapted from
-// craftzdog/tmux-claude-session-manager. See THIRD_PARTY_NOTICES.md.
 func (a *App) collectClaudeAgents(ctx context.Context, inventory *discoveryInventory) ([]Agent, error) {
 	config := os.Getenv("CLAUDE_CONFIG_DIR")
 	if config == "" {
