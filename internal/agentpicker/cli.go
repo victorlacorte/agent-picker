@@ -5,7 +5,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"os"
 	"strings"
 )
 
@@ -29,12 +28,10 @@ func (a *App) Main(ctx context.Context, args []string) int {
 
 	command := args[0]
 	switch command {
-	case "terminate":
-		return a.terminateCommand(ctx, args[1:])
 	case "version":
 		return a.versionCommand(args[1:])
 	}
-	if command != "popup" && command != "select" && command != "list" && command != "rows" {
+	if command != "popup" && command != "select" && command != "list" {
 		fmt.Fprintf(a.Stderr, "agent-picker: unknown command %q\n", command)
 		a.printUsage()
 		return exitUsage
@@ -86,24 +83,14 @@ func (a *App) Main(ctx context.Context, args []string) int {
 			return exitUsage
 		}
 		return a.selectCommand(ctx, *provider, buffer)
-	case "list", "rows":
+	case "list":
 		if len(positionals) != 0 {
-			fmt.Fprintf(a.Stderr, "agent-picker %s: unexpected argument %q\n", command, positionals[0])
+			fmt.Fprintf(a.Stderr, "agent-picker list: unexpected argument %q\n", positionals[0])
 			flags.Usage()
 			return exitUsage
 		}
-		write := a.List
-		if command == "rows" {
-			write = a.PickerRows
-		}
-		if err := write(ctx, *provider); err != nil {
-			message := failureMessage(ctx, err)
-			fmt.Fprintln(a.Stderr, message)
-			// fzf runs rows to reload, and closes once it is left with no
-			// rows, so the error is also shown in tmux.
-			if command == "rows" {
-				_ = a.displayMessage(ctx, os.Getenv("AGENT_PICKER_CLIENT"), message)
-			}
+		if err := a.List(ctx, *provider); err != nil {
+			fmt.Fprintln(a.Stderr, failureMessage(ctx, err))
 			return exitFailure
 		}
 		return 0
@@ -189,8 +176,6 @@ func (a *App) printUsage() {
 	fmt.Fprintln(a.Stderr, "  agent-picker version")
 	fmt.Fprintln(a.Stderr, "Used by the picker itself:")
 	fmt.Fprintf(a.Stderr, "  agent-picker select [-provider %s] -buffer BUFFER\n", providerUsage)
-	fmt.Fprintf(a.Stderr, "  agent-picker rows [-provider %s]\n", providerUsage)
-	fmt.Fprintln(a.Stderr, "  agent-picker terminate -provider PROVIDER -pane PANE -pid PID -identity IDENTITY")
 }
 
 func (a *App) printCommandUsage(command string, flags *flag.FlagSet) {

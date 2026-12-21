@@ -1,9 +1,7 @@
 package agentpicker
 
 import (
-	"errors"
 	"io"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -104,11 +102,9 @@ func TestMissingOptionalToolsAreNotErrors(t *testing.T) {
 }
 
 func TestListFailure(t *testing.T) {
-	for _, command := range []string{"list", "rows"} {
-		code, stdout, stderr := runMain(t, failingRunner(map[string]string{"tmux list-panes": "no server running"}, "", nil), command)
-		if code != exitFailure || stdout != "" || stderr != "agent-picker: list tmux panes: no server running\n" {
-			t.Fatalf("%s: code=%d stdout=%q stderr=%q", command, code, stdout, stderr)
-		}
+	code, stdout, stderr := runMain(t, failingRunner(map[string]string{"tmux list-panes": "no server running"}, "", nil), "list")
+	if code != exitFailure || stdout != "" || stderr != "agent-picker: list tmux panes: no server running\n" {
+		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 }
 
@@ -251,92 +247,5 @@ func TestPopupFailures(t *testing.T) {
 				t.Fatalf("opened %d popups but deleted %d buffers:\n%s", opened, deleted, commandLines(commands))
 			}
 		})
-	}
-}
-
-func TestTerminateReportsInspectionFailures(t *testing.T) {
-	original := foregroundProcess(100, 1, "codex")
-	for _, tt := range []struct {
-		name    string
-		sample  func() (string, error)
-		wantErr string
-	}{
-		{name: "exited", sample: func() (string, error) { return "", exitStatus(1) }, wantErr: "agent changed"},
-		{name: "ps failed", sample: func() (string, error) { return "", errors.New("ps crashed") }, wantErr: "inspect process 100: ps crashed"},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			r := &fakeRunner{available: map[string]bool{"codex": true}, argv: map[int][]string{100: {"codex"}}}
-			r.handle = func(c Command) (string, error) {
-				switch {
-				case c.Name == "ps" && c.Args[0] == "-p":
-					return tt.sample()
-				case c.Name == "ps":
-					return processLine(original), nil
-				case c.Name == "tmux" && c.Args[0] == "list-panes":
-					return "/dev/ttys001\t%1\twork\twork:1.0\t/project\n", nil
-				case c.Name == "kill":
-					t.Error("signalled after a failed check")
-				}
-				return "", nil
-			}
-			err := newTestApp(r, &fakeClock{}, t.TempDir()).terminate(t.Context(), "codex", "%1", 100, original.identity())
-			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
-				t.Fatalf("err=%v, want %q", err, tt.wantErr)
-			}
-		})
-	}
-
-	r := failingRunner(map[string]string{"tmux list-panes": "no server running"}, "", nil)
-	code, _, stderr := runMain(t, r, "terminate", "-provider", "codex", "-pane", "%1", "-pid", "100", "-identity", original.identity())
-	if want := "agent-picker: list tmux panes: no server running\n"; code != exitFailure || stderr != want {
-		t.Fatalf("code=%d stderr=%q", code, stderr)
-	}
-}
-
-func TestPickerClosesWhenEmptyOnlyWithSupportingFZF(t *testing.T) {
-	for _, tt := range []struct {
-		version string
-		want    bool
-	}{
-		{"0.75.0 (Homebrew)", true},
-		{"0.46.0 (devel)", true},
-		{"1.2", true},
-		{"0.45.3 (debian)", false},
-		{"0.44.1", false},
-		{"", false},
-		{"fzf", false},
-	} {
-		t.Run(tt.version, func(t *testing.T) {
-			runner := failingRunner(nil, "", exitStatus(130))
-			runner.fzfVersion = tt.version
-			if code, _, stderr := runMain(t, runner, "select", "-buffer", "rows"); code != 0 {
-				t.Fatalf("code=%d stderr=%q", code, stderr)
-			}
-			var picker []string
-			for _, command := range runner.Commands() {
-				if command.Name == "fzf" && command.Input != nil {
-					picker = command.Args
-				}
-			}
-			if got := slices.Contains(picker, closeWhenEmptyBinding); got != tt.want {
-				t.Fatalf("binding present=%v, want %v: %q", got, tt.want, picker)
-			}
-			if joined := strings.Join(picker, " "); strings.Contains(joined, "sleep") ||
-				!strings.Contains(joined, `)+reload("$AGENT_PICKER" rows -provider "$AGENT_PICKER_PROVIDER")`) {
-				t.Fatalf("terminate does not reload at once: %s", joined)
-			}
-		})
-	}
-}
-
-// fzf closes once a reload leaves it with no rows, so a failed reload must
-// not go unexplained.
-func TestRowsFailureIsShownInTmux(t *testing.T) {
-	t.Setenv("AGENT_PICKER_CLIENT", "origin")
-	runner := failingRunner(map[string]string{"tmux list-panes": "no server running"}, "", nil)
-	code, _, stderr := runMain(t, runner, "rows")
-	want := "agent-picker: list tmux panes: no server running"
-	if code != exitFailure || stderr != want+"\n" || strings.Join(messages(runner), "\n") != want {
-		t.Fatalf("code=%d stderr=%q messages=%q", code, stderr, messages(runner))
 	}
 }

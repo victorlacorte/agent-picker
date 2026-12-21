@@ -11,7 +11,6 @@ type Agent struct {
 	Provider string
 	Pane     string
 	PID      int
-	Identity string
 	Status   Status
 	Activity time.Time
 	Location string

@@ -51,9 +51,9 @@ func TestProcfsReadsProcesses(t *testing.T) {
 		"103/cmdline": "no stat\x00",
 	})
 	agent := process{pid: 100, ppid: 50, pgid: 100, tpgid: 100, tty: "pts/3", state: "S",
-		command: "/home/me/.local/bin/agent", started: time.Unix(1002, 500_000_000).UTC(), startTicks: 250}
+		command: "/home/me/.local/bin/agent", started: time.Unix(1002, 500_000_000).UTC()}
 	zombie := process{pid: 101, ppid: 100, pgid: 100, tpgid: 100, tty: "pts/3", state: "Z",
-		command: "defunct name", started: time.Unix(1003, 0).UTC(), startTicks: 300}
+		command: "defunct name", started: time.Unix(1003, 0).UTC()}
 
 	all, err := table.all(t.Context())
 	if err != nil || !reflect.DeepEqual(all, map[int]process{100: agent, 101: zombie}) {
@@ -61,18 +61,6 @@ func TestProcfsReadsProcesses(t *testing.T) {
 	}
 	if !agent.foreground() || zombie.foreground() {
 		t.Fatal("only the agent is in the foreground")
-	}
-	if p, ok, err := table.one(t.Context(), 100); err != nil || !ok || p != agent {
-		t.Fatalf("one=%#v ok=%v err=%v", p, ok, err)
-	}
-	if p, ok, err := table.one(t.Context(), 1); err != nil || !ok || p.foreground() {
-		t.Fatalf("process without a terminal: %#v ok=%v err=%v", p, ok, err)
-	}
-	if _, ok, err := table.one(t.Context(), 999); err != nil || ok {
-		t.Fatalf("missing process: ok=%v err=%v", ok, err)
-	}
-	if _, ok, err := table.one(t.Context(), 102); err == nil || ok {
-		t.Fatalf("malformed process: ok=%v err=%v", ok, err)
 	}
 }
 
@@ -87,31 +75,7 @@ func TestProcfsFailuresAreErrors(t *testing.T) {
 			if _, err := table.all(t.Context()); err == nil {
 				t.Fatal("all did not fail")
 			}
-			if _, _, err := table.one(t.Context(), 100); err == nil {
-				t.Fatal("one did not fail")
-			}
 		})
-	}
-}
-
-// The clock can be corrected while the picker is open, which moves the boot
-// time. That must not look like another process, while a PID reused within the
-// same second must.
-func TestProcfsIdentityUsesTicks(t *testing.T) {
-	stat := procStat(100, "codex", "S", 1, 100, pts3, 100, 250)
-	parse := func(stat string, boot int64) process {
-		p, err := parseProcStat(stat, time.Unix(boot, 0))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return p
-	}
-	original := parse(stat, 1000)
-	if parse(stat, 1001).identity() != original.identity() {
-		t.Fatal("a clock correction changed the identity")
-	}
-	if parse(procStat(100, "codex", "S", 1, 100, pts3, 100, 251), 1000).identity() == original.identity() {
-		t.Fatal("a process started one tick later has the same identity")
 	}
 }
 
@@ -130,18 +94,11 @@ func TestTTYName(t *testing.T) {
 	}
 }
 
-// The table for this platform reads a real process: this one.
-func TestSystemProcesses(t *testing.T) {
-	p, ok, err := systemProcesses(OSRunner{}).one(t.Context(), os.Getpid())
-	if err != nil || !ok {
-		t.Fatalf("ok=%v err=%v", ok, err)
-	}
-	age := time.Since(p.started)
-	if p.pid != os.Getpid() || p.ppid != os.Getppid() || filepath.Base(p.command) != filepath.Base(os.Args[0]) ||
-		p.state == "" || age < -2*time.Second || age > time.Hour {
-		t.Fatalf("process=%#v age=%v", p, age)
-	}
-	if args, err := (OSRunner{}).ProcessArgs(p.pid); err != nil || !slices.Equal(args, os.Args) {
+// The arguments of a real process, this one, come back with their boundaries.
+// The black-box tests read the real process table, from processes on a
+// pseudo-terminal, since only those are listed on Linux.
+func TestSystemProcessArgs(t *testing.T) {
+	if args, err := (OSRunner{}).ProcessArgs(os.Getpid()); err != nil || !slices.Equal(args, os.Args) {
 		t.Fatalf("args=%q err=%v", args, err)
 	}
 }

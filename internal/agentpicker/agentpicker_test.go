@@ -23,10 +23,8 @@ type fakeRunner struct {
 	argErrors map[int]error
 	handle    func(Command) (string, error)
 	handleCtx func(context.Context, Command) (string, error)
-	// fzfVersion answers fzf --version, which no handler sees.
-	fzfVersion string
-	commands   []Command
-	lookups    []string
+	commands  []Command
+	lookups   []string
 }
 
 func (r *fakeRunner) LookPath(name string) (string, error) {
@@ -50,9 +48,6 @@ func (r *fakeRunner) Run(ctx context.Context, command Command) (string, error) {
 	r.commands = append(r.commands, command)
 	handle, handleCtx := r.handle, r.handleCtx
 	r.mu.Unlock()
-	if command.Name == "fzf" && reflect.DeepEqual(command.Args, []string{"--version"}) {
-		return r.fzfVersion, nil
-	}
 	if handleCtx != nil {
 		out, err := handleCtx(ctx, command)
 		if command.Name == "ps" {
@@ -94,11 +89,6 @@ func (r *fakeRunner) ProcessArgs(pid int) ([]string, error) {
 		return args, nil
 	}
 	return []string{"agent"}, nil
-}
-
-func (r *fakeRunner) Terminate(pid int) error {
-	_, err := r.Run(context.Background(), Command{Name: "kill", Args: []string{"-TERM", strconv.Itoa(pid)}})
-	return err
 }
 
 // Existing discovery fixtures use pid/ppid/tty/command for readability. Supply
@@ -559,9 +549,6 @@ func assertAgent(t *testing.T, agents []Agent, want Agent) {
 				t.Fatalf("activity mismatch: got %v, want %v", got.Activity, want.Activity)
 			}
 			got.Activity = want.Activity
-			if want.Identity == "" {
-				got.Identity = ""
-			}
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("agent mismatch\n got: %#v\nwant: %#v", got, want)
 			}
@@ -636,8 +623,8 @@ func TestSplitShellWords(t *testing.T) {
 
 func TestListRows(t *testing.T) {
 	agents := []Agent{
-		{Provider: "claude", Pane: "%1", PID: 1, Identity: "id", Status: StatusIdle, Location: "work:1.1", Path: "/home/me/one", Activity: time.Unix(940, 0)},
-		{Provider: "codex", Pane: "%2", PID: 2, Identity: "id", Location: "codex-two:1.1", Path: "/tmp/path with spaces"},
+		{Provider: "claude", Pane: "%1", PID: 1, Status: StatusIdle, Location: "work:1.1", Path: "/home/me/one", Activity: time.Unix(940, 0)},
+		{Provider: "codex", Pane: "%2", PID: 2, Location: "codex-two:1.1", Path: "/tmp/path with spaces"},
 	}
 	want := "%1\t1\tclaude\tidle\t940\twork:1.1\t/home/me/one\n" +
 		"%2\t2\tcodex\tunknown\t\tcodex-two:1.1\t/tmp/path with spaces\n"
@@ -652,25 +639,25 @@ func TestListRows(t *testing.T) {
 func TestPickerRows(t *testing.T) {
 	now := time.Unix(1_000, 0)
 	agents := []Agent{
-		{Provider: "claude", Pane: "%1", PID: 1, Identity: "id-one", Status: StatusIdle, Location: "work:1.1", Path: "/home/me/one", Activity: time.Unix(940, 0)},
-		{Provider: "claude", Pane: "%3", PID: 3, Identity: "id-three", Status: StatusWaiting, Location: "work:2.1", Path: "/tmp/three", Activity: time.Unix(820, 0)},
-		{Provider: "codex", Pane: "%2", PID: 2, Identity: "id-two", Location: "codex-two:1.1", Path: "/home/me"},
+		{Provider: "claude", Pane: "%1", PID: 1, Status: StatusIdle, Location: "work:1.1", Path: "/home/me/one", Activity: time.Unix(940, 0)},
+		{Provider: "claude", Pane: "%3", PID: 3, Status: StatusWaiting, Location: "work:2.1", Path: "/tmp/three", Activity: time.Unix(820, 0)},
+		{Provider: "codex", Pane: "%2", PID: 2, Location: "codex-two:1.1", Path: "/home/me"},
 	}
 	rows := strings.Split(strings.TrimSuffix(pickerRows(agents, now, "/home/me"), "\n"), "\n")
 	want := []string{
-		"%1\t1\tclaude\tid-one\t%1\tclaude\t\x1b[32midle\x1b[0m   \t   1m\twork:1.1     \t~/one     ",
-		"%3\t3\tclaude\tid-three\t%3\tclaude\t\x1b[33mwaiting\x1b[0m\t   3m\twork:2.1     \t/tmp/three",
-		"%2\t2\tcodex\tid-two\t%2\tcodex \t\x1b[90munknown\x1b[0m\t    -\tcodex-two:1.1\t~         ",
+		"%1	claude\t\x1b[32midle\x1b[0m   \t   1m\twork:1.1     \t~/one     ",
+		"%3	claude\t\x1b[33mwaiting\x1b[0m\t   3m\twork:2.1     \t/tmp/three",
+		"%2	codex \t\x1b[90munknown\x1b[0m\t    -\tcodex-two:1.1\t~         ",
 	}
 	if !reflect.DeepEqual(rows, want) {
 		t.Fatalf("rows mismatch\n got: %#v\nwant: %#v", rows, want)
 	}
 	for _, row := range rows {
 		fields := strings.Split(row, "\t")
-		if len(fields) != 10 {
-			t.Fatalf("row has %d TSV fields, want 10: %q", len(fields), row)
+		if len(fields) != 6 {
+			t.Fatalf("row has %d TSV fields, want 6: %q", len(fields), row)
 		}
-		starts := terminalFieldStarts(fields[8:])
+		starts := terminalFieldStarts(fields[4:])
 		if starts[1] != 16 {
 			t.Fatalf("unaligned path column in %q: %d", row, starts[1])
 		}
@@ -733,7 +720,7 @@ func TestCLICommandsAndProviders(t *testing.T) {
 							t.Fatalf("popup was not dispatched with provider %q:\n%s", provider, calls)
 						}
 					case "select":
-						if !strings.Contains(calls, "fzf ") || !hasCommandEnv(commands, "fzf", "AGENT_PICKER_PROVIDER", provider) {
+						if !strings.Contains(calls, "fzf ") || !containsArgument(commands[len(commands)-1].Args, "--header="+pickerHeader(provider), "") {
 							t.Fatalf("select was not dispatched with provider %q:\n%s", provider, calls)
 						}
 					case "list":
@@ -769,7 +756,7 @@ func TestCLIPopupOptionalClient(t *testing.T) {
 }
 
 func TestCLIHelp(t *testing.T) {
-	for _, command := range []string{"popup", "select", "list", "rows", "version"} {
+	for _, command := range []string{"popup", "select", "list", "version"} {
 		for _, help := range []string{"-h", "--help"} {
 			t.Run(command+"/"+help, func(t *testing.T) {
 				runner := &fakeRunner{available: map[string]bool{"tmux": true, "fzf": true}}
@@ -813,11 +800,12 @@ func TestCLIMalformedInput(t *testing.T) {
 		{name: "flag after client", args: []string{"popup", "client", "-provider", "codex"}, want: "at most one"},
 		{name: "removed list flag", args: []string{"popup", "--list"}, want: "flag provided but not defined"},
 		{name: "removed identities flag", args: []string{"list", "-identities"}, want: "flag provided but not defined"},
-		{name: "rows positional", args: []string{"rows", "client"}, want: "unexpected argument"},
+		{name: "list positional", args: []string{"list", "client"}, want: "unexpected argument"},
+		{name: "removed rows command", args: []string{"rows"}, want: "unknown command"},
+		{name: "removed terminate command", args: []string{"terminate"}, want: "unknown command"},
 		{name: "removed legacy flag", args: []string{"select", "--legacy-claude"}, want: "flag provided but not defined"},
 		{name: "version positional", args: []string{"version", "extra"}, want: "unexpected argument"},
 		{name: "unknown version flag", args: []string{"version", "-bogus"}, want: "flag provided but not defined"},
-		{name: "unknown terminate flag", args: []string{"terminate", "-bogus"}, want: "flag provided but not defined"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -851,8 +839,8 @@ func TestSelectionNavigationAndCancellation(t *testing.T) {
 		sessionName string
 	}{
 		{name: "cancel", notWant: "switch-client"},
-		{name: "without parent", selected: "%5\t202\tcodex\tid\t%5\tcodex \tunknown\t    -\twork:3.1\t/tmp\n", sessionName: "work", want: []string{"switch-client -t work", "select-window -t %5", "select-pane -t %5"}},
-		{name: "prefixed session", selected: "%4\t200\tcodex\tid\t%4\tcodex \tunknown\t    -\tcodex-four:1.1\t/tmp\n", parent: "outer-client", sessionName: "codex-four", want: []string{"switch-client -c outer-client -t codex-four", "select-window -t %4", "select-pane -t %4"}, notWant: "attach-session"},
+		{name: "without parent", selected: "%5\tcodex \tunknown\t    -\twork:3.1\t/tmp\n", sessionName: "work", want: []string{"switch-client -t work", "select-window -t %5", "select-pane -t %5"}},
+		{name: "prefixed session", selected: "%4\tcodex \tunknown\t    -\tcodex-four:1.1\t/tmp\n", parent: "outer-client", sessionName: "codex-four", want: []string{"switch-client -c outer-client -t codex-four", "select-window -t %4", "select-pane -t %4"}, notWant: "attach-session"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -862,8 +850,8 @@ func TestSelectionNavigationAndCancellation(t *testing.T) {
 				joined := strings.Join(command.Args, " ")
 				switch {
 				case command.Name == "fzf":
-					if !strings.Contains(joined, "terminate -provider {3} -pane {1} -pid {2} -identity {4}") || !strings.Contains(joined, "rows -provider") {
-						t.Fatalf("termination/reload binding missing: %s", joined)
+					if strings.Contains(joined, "--bind") {
+						t.Fatalf("picker binds a key besides enter: %s", joined)
 					}
 					return tt.selected, nil
 				case strings.HasPrefix(joined, "display-message -p -t %5"):
@@ -918,8 +906,8 @@ func TestPopupPassesAlignedTSVRowsToSelect(t *testing.T) {
 			popupCommand = command.Args[len(command.Args)-1]
 			return "", nil
 		case command.Name == "fzf":
-			if !strings.Contains(joined, "terminate -provider {3} -pane {1} -pid {2} -identity {4}") {
-				t.Fatalf("kill binding no longer targets the PID field: %s", joined)
+			if !strings.Contains(joined, "--preview=tmux capture-pane -ept {1}") {
+				t.Fatalf("preview no longer targets the pane field: %s", joined)
 			}
 			input, err := io.ReadAll(command.Input)
 			if err != nil {
@@ -932,14 +920,13 @@ func TestPopupPassesAlignedTSVRowsToSelect(t *testing.T) {
 			}
 			for i, line := range lines {
 				fields := strings.Split(line, "\t")
-				if len(fields) != 10 {
+				if len(fields) != 6 {
 					t.Fatalf("fzf row %d has %d TSV fields: %q", i, len(fields), line)
 				}
-				wantPane, wantPID := []string{"%5", "%6"}[i], []string{"200", "201"}[i]
-				if fields[0] != wantPane || fields[1] != wantPID || fields[2] != "codex" || len(fields[3]) != 64 {
-					t.Fatalf("action fields changed in row %d: %#v", i, fields)
+				if wantPane := []string{"%5", "%6"}[i]; fields[0] != wantPane || strings.TrimSpace(fields[1]) != "codex" {
+					t.Fatalf("pane or provider changed in row %d: %#v", i, fields)
 				}
-				if len(fields[8]) != len("codex-long:1.1") || len(fields[9]) != len("/tmp/a much longer path") {
+				if len(fields[4]) != len("codex-long:1.1") || len(fields[5]) != len("/tmp/a much longer path") {
 					t.Fatalf("presentation fields are not padded to common widths: %#v", fields)
 				}
 			}
@@ -1122,15 +1109,6 @@ func hasCommand(commands []Command, name, args string) bool {
 	return false
 }
 
-func hasCommandEnv(commands []Command, name, key, value string) bool {
-	for _, command := range commands {
-		if command.Name == name && command.Env[key] == value {
-			return true
-		}
-	}
-	return false
-}
-
 func countCommand(commands []Command, name, args string) int {
 	count := 0
 	for _, command := range commands {
@@ -1162,9 +1140,16 @@ func mustAgents(t *testing.T, app *App, provider string) []Agent {
 
 func mustCollect(t *testing.T, app *App, p provider, inventory *discoveryInventory) []Agent {
 	t.Helper()
-	agents, err := p.collect(app, t.Context(), p, inventory)
+	agents, err := p.collect(app, t.Context(), inventory)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return agents
+}
+
+func pickerHeader(provider string) string {
+	if label := providerLabel(provider); label != "" {
+		return label + " agents: enter jump"
+	}
+	return "Agents: enter jump"
 }
