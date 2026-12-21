@@ -46,7 +46,7 @@ func TestPopupBlackBoxWithExplicitCommand(t *testing.T) {
 	aliasTools(t, tmp, "tmux", "fzf", "codex")
 	agent := startAgent(t, filepath.Join(tmp, "codex"))
 	log := filepath.Join(tmp, "tmux.log")
-	command := exec.Command(binary, "popup", "blackbox")
+	command := exec.Command(binary, "popup", "-client", "blackbox")
 	command.Env = append(os.Environ(),
 		"PATH="+tmp+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"AGENT_PICKER_TEST_LOG="+log,
@@ -84,17 +84,17 @@ func TestFailuresBlackBox(t *testing.T) {
 	}{
 		{name: "list", args: []string{"list"}, env: []string{"AGENT_PICKER_TEST_TMUX_FAIL=list-panes"},
 			code: 1, stderr: "agent-picker: list tmux panes: fake tmux list-panes failed\n"},
-		{name: "popup after select reported", args: []string{"popup", "blackbox"}, env: []string{"AGENT_PICKER_TEST_POPUP_STATUS=3"},
+		{name: "popup after select reported", args: []string{"popup", "-client", "blackbox"}, env: []string{"AGENT_PICKER_TEST_POPUP_STATUS=3"},
 			fzf: true, agent: true},
-		{name: "popup failed", args: []string{"popup", "blackbox"}, env: []string{"AGENT_PICKER_TEST_TMUX_FAIL=display-popup"},
+		{name: "popup failed", args: []string{"popup", "-client", "blackbox"}, env: []string{"AGENT_PICKER_TEST_TMUX_FAIL=display-popup"},
 			fzf: true, agent: true, messages: "display-message -c blackbox agent-picker: open popup: fake tmux display-popup failed\n"},
 		{name: "popup failed without client", args: []string{"popup"}, env: []string{"AGENT_PICKER_TEST_TMUX_FAIL=display-popup"},
 			fzf: true, agent: true, code: 1, stderr: "agent-picker: open popup: fake tmux display-popup failed\n"},
-		{name: "popup without fzf", args: []string{"popup", "blackbox"}, agent: true,
+		{name: "popup without fzf", args: []string{"popup", "-client", "blackbox"}, agent: true,
 			messages: "display-message -c blackbox agent-picker: fzf is required\n"},
 		{name: "popup without fzf or client", args: []string{"popup"}, agent: true,
 			code: 1, stderr: "agent-picker: fzf is required\n"},
-		{name: "popup with no agents", args: []string{"popup", "blackbox"}, fzf: true,
+		{name: "popup with no agents", args: []string{"popup", "-client", "blackbox"}, fzf: true,
 			messages: "display-message -c blackbox agent-picker: no running agents found\n"},
 		{name: "select in popup without fzf", args: []string{"select", "-buffer", "rows"}, env: []string{"AGENT_PICKER_CLIENT=blackbox"},
 			code: 3, messages: "display-message -c blackbox agent-picker: fzf is required\n"},
