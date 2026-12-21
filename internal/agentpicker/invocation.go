@@ -6,25 +6,11 @@ import (
 	"strings"
 )
 
-func (a *App) interactiveProcess(p process, provider string) bool {
+// interactiveProcess reports whether the arguments of p start an interactive
+// agent. It does not check that p runs the provider's command.
+func (a *App) interactiveProcess(p process, rules invocationRules) bool {
 	args, err := a.Runner.ProcessArgs(p.pid)
-	return err == nil && interactiveInvocation(provider, args)
-}
-
-func (a *App) claudeProcess(p process) bool {
-	args, err := a.Runner.ProcessArgs(p.pid)
-	if err != nil {
-		return false
-	}
-	base := filepath.Base(p.command)
-	if base != "claude" {
-		// npm Claude runs under Node. A generic Node process is not sufficient.
-		if base != "node" || len(args) < 2 ||
-			!strings.HasSuffix(filepath.ToSlash(args[1]), "/@anthropic-ai/claude-code/cli.js") {
-			return false
-		}
-	}
-	return interactiveInvocation("claude", args)
+	return err == nil && interactiveInvocation(rules, args)
 }
 
 // invocationRules describe a provider's command line well enough to tell an
@@ -54,52 +40,12 @@ var (
 	printFlags                = []string{"-v", "--print", "--bg", "--background", "--exec"}
 )
 
-var invocationRulesByProvider = map[string]invocationRules{
-	"claude": {
-		valueFlags: slices.Concat(commonValueFlags, []string{
-			"--permission-mode", "--allowedTools", "--allowed-tools", "--disallowedTools", "--disallowed-tools",
-			"--add-dir", "--agent", "--agents", "--system-prompt", "--append-system-prompt", "--mcp-config",
-			"--settings", "--setting-sources", "--session-id", "--effort", "--betas",
-		}),
-		optionalValueFlags:  []string{"--resume", "-r", "--worktree", "-w"},
-		noninteractiveFlags: slices.Concat(commonNoninteractiveFlags, printFlags),
-		noninteractiveModes: []string{
-			"agents", "auth", "config", "doctor", "install", "mcp", "plugin", "plugins", "setup-token",
-			"update", "upgrade", "help",
-		},
-		shortPrint:            true,
-		scriptAfterExecutable: true,
-	},
-	"codex": {
-		valueFlags: slices.Concat(commonValueFlags, []string{
-			"-c", "--config", "-p", "--profile", "-s", "--sandbox", "-a", "--ask-for-approval", "-C", "--cd",
-			"--add-dir", "--enable", "--disable", "-i", "--image", "--local-provider",
-		}),
-		noninteractiveFlags: commonNoninteractiveFlags,
-		noninteractiveModes: []string{
-			"exec", "e", "review", "login", "logout", "mcp", "mcp-server", "app-server", "app", "completion",
-			"sandbox", "debug", "apply", "a", "cloud", "features", "help",
-		},
-	},
-	"cursor": {
-		valueFlags:          slices.Concat(commonValueFlags, []string{"--resume", "--api-key", "--mode", "--worktree"}),
-		noninteractiveFlags: slices.Concat(commonNoninteractiveFlags, printFlags),
-		noninteractiveModes: []string{
-			"ls", "list", "login", "logout", "status", "update", "upgrade", "mcp", "models",
-			"install-shell-integration", "uninstall", "help",
-		},
-		shortPrint:            true,
-		scriptAfterExecutable: true,
-	},
-}
-
 // interactiveInvocation reports whether argv starts an interactive agent.
 // Arguments come from the OS with their original boundaries, never shell words
 // or ps's flattened command line. Only known noninteractive modes are excluded;
 // a free-form positional prompt is valid for every provider.
-func interactiveInvocation(provider string, argv []string) bool {
-	rules, ok := invocationRulesByProvider[provider]
-	if !ok || len(argv) == 0 || argv[0] == "" {
+func interactiveInvocation(rules invocationRules, argv []string) bool {
+	if len(argv) == 0 || argv[0] == "" {
 		return false
 	}
 	args := argv[1:]
