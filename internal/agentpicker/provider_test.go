@@ -23,3 +23,25 @@ func TestProvidersAreComplete(t *testing.T) {
 		t.Error("found an unknown provider")
 	}
 }
+
+func TestCodexTitleStatus(t *testing.T) {
+	for title, want := range map[string]Status{
+		"[ ! ] Action Required | project": StatusWaiting,
+		"[ . ] Action Required | codex":   StatusWaiting,
+		"● [ ! ] Action Required":         StatusWaiting,
+		"codex | Ready":                   StatusIdle,
+		"codex | Working":                 StatusWorking,
+		"⠹ codex | Thinking":              StatusWorking,
+		"● ⠏ codex | Waiting":             StatusWorking,
+		"⠋ codex | Starting":              StatusUnknown,
+		"⠹ Thread name | project":         StatusUnknown,
+		"Ready | project":                 StatusUnknown,
+		"Review [ ! ] Action Required":    StatusUnknown,
+		"codex | Ready later":             StatusUnknown,
+		"":                                StatusUnknown,
+	} {
+		if got := codexTitleStatus(title); got != want {
+			t.Errorf("title %q: got %v, want %v", title, got, want)
+		}
+	}
+}

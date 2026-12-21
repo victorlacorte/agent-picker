@@ -68,10 +68,24 @@ the most recent activity:
 | `unknown` | No reliable status is available                         |
 | `working` | Processing a task without needing you                   |
 
-Only Claude Code reports a status, so Codex and Cursor agents are always
-`unknown`. Status is best-effort: it comes from files that are internal to
-Claude Code, and a new version can change them. If that happens, agents are
-still listed, but as `unknown`.
+Claude Code reports status in its session records. Codex can report status
+in its terminal title. Cursor always shows `unknown`.
+
+With the default Codex title, the picker recognizes `Action Required` as
+`waiting`. A spinner alone leaves the status `unknown` because Codex also
+shows one during startup. To include the explicit run state, set this in
+the existing `[tui]` section of `~/.codex/config.toml` (or create the section)
+and restart Codex. This replaces the thread and project names in the title.
+
+```toml
+[tui]
+terminal_title = ["activity", "app-name", "run-state"]
+```
+
+With this layout, `Ready` means `idle`. Codex reports `Working`, `Thinking`
+and `Waiting` as task progress. All three map to `working` because Codex
+uses `Waiting` for a background terminal. Missing or unrecognized titles
+leave the status `unknown`.
 
 The age next to the status also depends on the provider:
 
@@ -160,8 +174,9 @@ writes to their files or sends them signals.
 
 - **Claude** agents are matched to the records that Claude Code keeps in
   `~/.claude/sessions`, or under `CLAUDE_CONFIG_DIR`.
-- **Codex** agents are matched by process name. Their activity comes from the
-  rollout files in `~/.codex/sessions`, or under `CODEX_HOME`.
+- **Codex** agents are matched by process name. Status comes from the tmux
+  pane title. Age is available only when Codex holds a rollout file open in
+  `~/.codex/sessions` or under `CODEX_HOME`.
 - **Cursor** agents are matched to the installed Cursor CLI. Their activity
   comes from the chat databases in `~/.cursor/chats`, or under
   `CURSOR_CONFIG_DIR` or `XDG_CONFIG_HOME`.

@@ -61,6 +61,8 @@ type commandDiscovery struct {
 	// tracksActivity reports whether the modification time of an open file
 	// tells when the agent was last active.
 	tracksActivity func(path string) bool
+	// status reads an explicit status from the pane title, when supported.
+	status func(title string) Status
 }
 
 // collectByCommand collects the agents of a provider that keeps no record of
@@ -74,9 +76,13 @@ func (a *App) collectByCommand(ctx context.Context, inventory *discoveryInventor
 		if !discovery.interactive(a, process) {
 			continue
 		}
+		status := StatusUnknown
+		if discovery.status != nil {
+			status = discovery.status(pane.Title)
+		}
 		agents = append(agents, Agent{
 			Pane: pane.ID, PID: process.pid,
-			Activity: activity[process.pid],
+			Status: status, Activity: activity[process.pid],
 			Location: pane.Location, Path: pane.Path,
 		})
 	}
