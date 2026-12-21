@@ -17,7 +17,7 @@ nothing to wrap, and no hooks or daemon to set up.
 
 ## Install
 
-Download the archive for your platform from the
+On macOS with Apple silicon or Linux on x86-64, download the archive from the
 [releases page](https://github.com/victorlacorte/agent-picker/releases), then
 put the binary on your `PATH`:
 
@@ -29,7 +29,8 @@ install -m 755 agent-picker ~/.local/bin/
 To check that the archive was built by this repository's release workflow, run
 `gh attestation verify ARCHIVE --repo victorlacorte/agent-picker`.
 
-Or, with Go 1.26 or newer:
+On other Macs and Linux machines, or to build from source, use Go 1.26 or
+newer:
 
 ```sh
 go install github.com/victorlacorte/agent-picker/cmd/agent-picker@latest
